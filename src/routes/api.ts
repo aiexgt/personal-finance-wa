@@ -51,7 +51,7 @@ import {
     updateInvestment,
     updateTask,
 } from '../services/financeService';
-import { executeMovement, listKardex } from '../services/kardexService';
+import { executeMovement, listKardex, deleteKardexMovement } from '../services/kardexService';
 import { getAllSettings, updateSettings } from '../services/settingsService';
 import { reloadCrons } from '../services/cronService';
 import { getWhatsAppStatus, logoutWhatsApp } from '../services/whatsappService';
@@ -196,6 +196,11 @@ apiRouter.post('/kardex', handle((req) => {
         ...req.body,
         fuente: 'admin',
     });
+}));
+
+apiRouter.delete('/kardex/:id', handle((req) => {
+    deleteKardexMovement(Number(req.params.id));
+    return { ok: true };
 }));
 
 // ==========================================

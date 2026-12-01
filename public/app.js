@@ -706,7 +706,7 @@ async function renderKardex(content, actions) {
         { label: 'Cuadres (en vista)', value: cuadres },
         { label: 'Volumen (en vista)', value: fmtQ(totMovsGtq) },
     ]) + `<div class="panel"><div class="table-wrap"><table>
-        <thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th>Origen (Sale)</th><th>Destino (Entra)</th><th>Monto</th><th>Fuente</th></tr></thead>
+        <thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th>Origen (Sale)</th><th>Destino (Entra)</th><th>Monto</th><th>Fuente</th><th>Acciones</th></tr></thead>
         <tbody>${data.items.map((m) => `<tr>
             <td>${m.id}</td>
             <td>${esc(m.fecha)}</td>
@@ -717,8 +717,20 @@ async function renderKardex(content, actions) {
             <td>${esc(m.destino_nombre)}${m.saldo_destino_nuevo !== null ? ` <small>(${m.saldo_destino_anterior} → ${m.saldo_destino_nuevo})</small>` : ''}</td>
             <td><strong>${esc(m.moneda)} ${Number(m.monto).toFixed(2)}</strong></td>
             <td><span class="badge">${esc(m.fuente)}</span></td>
-        </tr>`).join('') || '<tr><td colspan="9">Sin movimientos</td></tr>'}</tbody>
+            <td class="actions-cell">
+                <button class="btn btn-danger btn-sm" data-del="${m.id}">Eliminar</button>
+            </td>
+        </tr>`).join('') || '<tr><td colspan="10">Sin movimientos</td></tr>'}</tbody>
     </table></div></div>`;
+
+    content.querySelectorAll('[data-del]').forEach((b) => {
+        b.onclick = async () => {
+            if (!confirm('¿Eliminar este movimiento del Kardex? Se revertirá su efecto en los saldos.')) return;
+            await api(`/api/kardex/${b.dataset.del}`, { method: 'DELETE' });
+            showToast('Eliminado correctamente');
+            renderTab();
+        };
+    });
 }
 
 async function openManualMovementModal() {

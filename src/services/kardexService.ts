@@ -270,3 +270,68 @@ export function listKardex(limit = 100, offset = 0, search = ''): { items: Karde
     const countRow = db.prepare('SELECT COUNT(*) as total FROM kardex_movements').get() as { total: number };
     return { items, total: countRow.total };
 }
+
+export function deleteKardexMovement(id: number): void {
+    const tx = db.transaction(() => {
+        const mov = db.prepare('SELECT * FROM kardex_movements WHERE id = ?').get(id) as KardexMovement | undefined;
+        if (!mov) throw new Error(`Movimiento #${id} no encontrado`);
+
+        const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+        // Revert origin (money had left origin, so put it back)
+        if (mov.origen_tipo !== 'external' && mov.origen_id !== null) {
+            try {
+                if (mov.origen_tipo === 'debtor') {
+                    const d = db.prepare('SELECT prestado, abonado FROM debtors WHERE id = ?').get(mov.origen_id) as
+                        | { prestado: number; abonado: number }
+                        | undefined;
+                    if (d) {
+                        const abonado = round2(Math.max(0, d.abonado - mov.monto));
+                        const porCobrar = round2(Math.max(0, d.prestado - abonado));
+                        db.prepare('UPDATE debtors SET abonado = ?, por_cobrar = ?, updated_at = ? WHERE id = ?')
+                            .run(abonado, porCobrar, now, mov.origen_id);
+                    }
+                } else {
+                    applyDeltaToEntity(mov.origen_tipo, mov.origen_id, mov.moneda, +mov.monto, false);
+                }
+            } catch {
+                // Ignore if entity no longer exists
+            }
+        }
+
+        // Revert destination (money had entered destination, so remove it)
+        if (mov.destino_tipo !== 'external' && mov.destino_id !== null) {
+            try {
+                if (mov.destino_tipo === 'debtor') {
+                    const d = db.prepare('SELECT prestado, abonado FROM debtors WHERE id = ?').get(mov.destino_id) as
+                        | { prestado: number; abonado: number }
+                        | undefined;
+                    if (d) {
+                        const prestado = round2(Math.max(0, d.prestado - mov.monto));
+                        const porCobrar = round2(Math.max(0, prestado - d.abonado));
+                        db.prepare('UPDATE debtors SET prestado = ?, por_cobrar = ?, updated_at = ? WHERE id = ?')
+                            .run(prestado, porCobrar, now, mov.destino_id);
+                    }
+                } else if (mov.destino_tipo === 'credit') {
+                    const c = db.prepare('SELECT cuotas_pagadas, pendiente FROM credits_visacuotas WHERE id = ?').get(mov.destino_id) as
+                        | { cuotas_pagadas: number; pendiente: number }
+                        | undefined;
+                    if (c) {
+                        const cuotasPagadas = Math.max(0, c.cuotas_pagadas - 1);
+                        const pendiente = round2(c.pendiente + mov.monto);
+                        db.prepare('UPDATE credits_visacuotas SET cuotas_pagadas = ?, pendiente = ?, updated_at = ? WHERE id = ?')
+                            .run(cuotasPagadas, pendiente, now, mov.destino_id);
+                    }
+                } else {
+                    applyDeltaToEntity(mov.destino_tipo, mov.destino_id, mov.moneda, -mov.monto, false);
+                }
+            } catch {
+                // Ignore if entity no longer exists
+            }
+        }
+
+        db.prepare('DELETE FROM kardex_movements WHERE id = ?').run(id);
+    });
+
+    tx();
+}
