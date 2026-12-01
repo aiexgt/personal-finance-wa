@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Asistente Financiero — Admin</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+    <div id="toast-container" aria-live="polite"></div>
+
+    <!-- LOGIN VIEW -->
+    <div id="login-view" class="login-screen hidden">
+        <div class="login-card">
+            <div class="login-header">
+                <div class="brand-badge">WA</div>
+                <h1>Asistente Financiero</h1>
+                <p>Acceso administrativo protegido</p>
+            </div>
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="login-username">Usuario</label>
+                    <input type="text" id="login-username" autocomplete="username" required value="admin" />
+                </div>
+                <div class="form-group">
+                    <label for="login-password">Contraseña</label>
+                    <input type="password" id="login-password" autocomplete="current-password" required placeholder="••••••••••••" />
+                </div>
+                <div id="login-error" class="error-box hidden"></div>
+                <button type="submit" class="btn btn-primary btn-full">Iniciar Sesión</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- APP SHELL -->
+    <div id="app-view" class="app-shell hidden">
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-badge">WA</div>
+                <div>
+                    <div class="brand-title">Finanzas WA</div>
+                    <div class="brand-sub" id="wa-pill">WhatsApp: ...</div>
+                </div>
+            </div>
+
+            <nav class="nav-list" id="nav-list">
+                <button class="nav-item active" data-tab="resumen">📊 Resumen</button>
+                <button class="nav-item" data-tab="cuentas">🏦 Cuentas Corrientes</button>
+                <button class="nav-item" data-tab="tarjetas">💳 Tarjetas de Crédito</button>
+                <button class="nav-item" data-tab="inversiones">📈 Inversiones</button>
+                <button class="nav-item" data-tab="activos">🏠 Activos Fijos</button>
+                <button class="nav-item" data-tab="certificados">🎟️ Certificados / Giftcards</button>
+                <button class="nav-item" data-tab="deudores">🤝 Deudores</button>
+                <button class="nav-item" data-tab="creditos">📄 Créditos y Visacuotas</button>
+                <button class="nav-item" data-tab="kardex">📒 Kardex Movimientos</button>
+                <button class="nav-item" data-tab="programados">⏱️ Programados</button>
+                <button class="nav-item" data-tab="tareas">📌 Tareas / Recordatorios</button>
+                <button class="nav-item" data-tab="config">⚙️ Config & WhatsApp</button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <button id="logout-btn" class="btn btn-ghost btn-full">Cerrar Sesión</button>
+            </div>
+        </aside>
+
+        <main class="main-content">
+            <header class="topbar">
+                <h2 id="page-title">Resumen de Cuentas</h2>
+                <div class="topbar-actions" id="topbar-actions"></div>
+            </header>
+
+            <section id="tab-content" class="tab-content"></section>
+        </main>
+    </div>
+
+    <!-- MODAL -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="modal-title">Editar</h3>
+                <button id="modal-close" class="btn-icon" aria-label="Cerrar">✕</button>
+            </div>
+            <form id="modal-form">
+                <div id="modal-fields" class="modal-fields"></div>
+                <div class="modal-footer">
+                    <button type="button" id="modal-cancel" class="btn btn-ghost">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar Cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>
