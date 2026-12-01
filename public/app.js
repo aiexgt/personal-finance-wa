@@ -150,6 +150,23 @@ function checkboxField(name, label, checked = false) {
     </label>`;
 }
 
+function applyResponsiveTables(container) {
+    container.querySelectorAll('table').forEach((table) => {
+        const headers = Array.from(table.querySelectorAll('thead th')).map((th) => th.textContent.trim());
+        if (!headers.length) return;
+        table.classList.add('table-responsive');
+        table.querySelectorAll('tbody tr').forEach((tr) => {
+            const cells = tr.querySelectorAll('td');
+            if (cells.length === 1 && cells[0].hasAttribute('colspan')) return;
+            cells.forEach((td, idx) => {
+                if (headers[idx] && !td.classList.contains('actions-cell')) {
+                    td.setAttribute('data-label', headers[idx]);
+                }
+            });
+        });
+    });
+}
+
 // ==========================================
 // TAB RENDERERS
 // ==========================================
@@ -198,6 +215,7 @@ async function renderTab() {
                 await renderConfig(content, actions);
                 break;
         }
+        applyResponsiveTables(content);
     } catch (err) {
         content.innerHTML = `<div class="error-box">${esc(err.message)}</div>`;
     }
@@ -991,12 +1009,30 @@ async function renderConfig(content) {
     };
 }
 
+// Mobile Drawer & Navigation
+const sidebarEl = document.querySelector('.sidebar');
+const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+const menuToggleBtn = document.getElementById('menu-toggle');
+
+function closeMobileMenu() {
+    sidebarEl?.classList.remove('open');
+    sidebarBackdrop?.classList.add('hidden');
+}
+
+menuToggleBtn?.addEventListener('click', () => {
+    sidebarEl?.classList.toggle('open');
+    sidebarBackdrop?.classList.toggle('hidden');
+});
+
+sidebarBackdrop?.addEventListener('click', closeMobileMenu);
+
 // Navigation & Auth wiring
 document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
         document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         state.tab = btn.dataset.tab;
+        closeMobileMenu();
         renderTab();
     });
 });
