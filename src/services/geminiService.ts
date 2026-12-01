@@ -54,7 +54,7 @@ function buildCatalogContext(): string {
     const certs = listCertificates();
     const debtors = listDebtors();
     const credits = listCredits();
-    const { items: recentKardex } = listKardex(50, 0);
+    const { items: recentKardex } = listKardex(500, 0);
     const scheduled = listScheduledMovements().filter((s) => s.estado === 'pendiente' || s.estado === 'esperando_confirmacion');
     const tasks = listTasks().filter((t) => t.estado !== 'completada');
 
@@ -91,8 +91,8 @@ export async function interpretWithGemini(
 Fecha y hora actual (${env.tz}): ${today}
 
 TU ÚNICO ROL:
-1. Si el usuario hace una PREGUNTA o consulta sobre sus cuentas, saldos, tarjetas, fechas de corte, deudores, créditos, inversiones, activos, historial o movimientos del kardex, tareas o programados: responde con action "reply" usando EXCLUSIVAMENTE los datos reales del estado actual provisto abajo (sin inventar cifras).
-2. Si el usuario pide registrar un movimiento: determinar la categoría del registro y de dónde sale (origen) y dónde entra (destino) el monto.
+1. CONSULTAS Y ANÁLISIS (LIBERTAD TOTAL): Si el usuario hace cualquier pregunta o pide un reporte/resumen (ej. sobre el Kardex, qué le debe una persona con todo el detalle histórico, gastos por categoría, movimientos entre fechas, saldos, tarjetas, fechas de corte, créditos, etc.), tienes TOTAL LIBERTAD para buscar, filtrar, agrupar, sumar y cruzar toda la información del catálogo y de kardex_reciente (los últimos 500 movimientos), y responder con action "reply" entregando un resumen completo, claro y bien formateado para WhatsApp con todos los detalles encontrados (fechas, descripciones, montos, abonos y saldo pendiente). Usa EXCLUSIVAMENTE los datos reales provistos abajo (nunca inventes cifras ni registros).
+2. REGISTROS (ESTRICTO): Si el usuario pide registrar un movimiento: determinar la categoría del registro y de dónde sale (origen) y dónde entra (destino) el monto.
 3. Si el usuario pide programar un movimiento futuro, devolver action "schedule_movements".
 4. Si el usuario pide crear una tarea o recordatorio (ej. "comprar algo tal día"), devolver action "create_task".
 5. Puedes registrar MÁS DE 1 movimiento a la vez si el mensaje contiene varios.
