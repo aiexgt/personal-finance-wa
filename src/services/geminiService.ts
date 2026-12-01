@@ -8,7 +8,11 @@ import {
     listCertificates,
     listDebtors,
     listCredits,
+    listScheduledMovements,
+    listTasks,
 } from './financeService';
+import { listKardex } from './kardexService';
+import { getFinancialSummary } from './summaryService';
 
 export interface AiMovementItem {
     tipo: string;
@@ -42,25 +46,20 @@ export type AiDecision =
     | { action: 'reply'; message: string };
 
 function buildCatalogContext(): string {
-    const accounts = listCheckingAccounts().map((a) => ({
-        id: a.id,
-        nombre: a.cuenta,
-        institucion: a.institucion,
-        is_default: Boolean(a.is_default),
-    }));
-    const cards = listCreditCards().map((c) => ({
-        id: c.id,
-        nombre: c.tarjeta,
-        banco: c.banco,
-        is_default: Boolean(c.is_default),
-    }));
-    const investments = listInvestments().map((i) => ({ id: i.id, nombre: i.descripcion, institucion: i.institucion }));
-    const assets = listFixedAssets().map((a) => ({ id: a.id, nombre: a.bien_descripcion }));
-    const certs = listCertificates().map((c) => ({ id: c.id, nombre: c.comercio }));
-    const debtors = listDebtors().map((d) => ({ id: d.id, nombre: d.persona }));
-    const credits = listCredits().map((c) => ({ id: c.id, nombre: c.descripcion, responsable: c.responsable }));
+    const summary = getFinancialSummary();
+    const accounts = listCheckingAccounts();
+    const cards = listCreditCards();
+    const investments = listInvestments();
+    const assets = listFixedAssets();
+    const certs = listCertificates();
+    const debtors = listDebtors();
+    const credits = listCredits();
+    const { items: recentKardex } = listKardex(50, 0);
+    const scheduled = listScheduledMovements().filter((s) => s.estado === 'pendiente' || s.estado === 'esperando_confirmacion');
+    const tasks = listTasks().filter((t) => t.estado !== 'completada');
 
     return JSON.stringify({
+        resumen: summary,
         checking_account: accounts,
         credit_card: cards,
         investment: investments,
@@ -68,6 +67,9 @@ function buildCatalogContext(): string {
         certificate: certs,
         debtor: debtors,
         credit: credits,
+        kardex_reciente: recentKardex,
+        programados_pendientes: scheduled,
+        tareas_pendientes: tasks,
     });
 }
 
@@ -89,16 +91,16 @@ export async function interpretWithGemini(
 Fecha y hora actual (${env.tz}): ${today}
 
 TU ÚNICO ROL:
-1. Determinar la categoría del registro.
-2. Determinar de dónde sale (origen) y dónde entra (destino) el monto del registro.
+1. Si el usuario hace una PREGUNTA o consulta sobre sus cuentas, saldos, tarjetas, fechas de corte, deudores, créditos, inversiones, activos, historial o movimientos del kardex, tareas o programados: responde con action "reply" usando EXCLUSIVAMENTE los datos reales del estado actual provisto abajo (sin inventar cifras).
+2. Si el usuario pide registrar un movimiento: determinar la categoría del registro y de dónde sale (origen) y dónde entra (destino) el monto.
 3. Si el usuario pide programar un movimiento futuro, devolver action "schedule_movements".
 4. Si el usuario pide crear una tarea o recordatorio (ej. "comprar algo tal día"), devolver action "create_task".
 5. Puedes registrar MÁS DE 1 movimiento a la vez si el mensaje contiene varios.
-6. NO recalcules saldos ni inventes montos. Solo obedece exactamente lo pedido.
-7. Si tienes CUALQUIER duda sobre qué cuenta/tarjeta/entidad usar, o falta el monto o no sabes dónde guardar algo, devuelve action "ask_clarification" con una pregunta clara y corta.
-8. Si el usuario no especifica cuenta o tarjeta y existe una marcada con "is_default": true en el catálogo apropiado (ej. gasto con tarjeta -> credit_card default; gasto en efectivo/débito/ingreso -> checking_account default), úsala. Si no hay default o es ambiguo entre cuenta y tarjeta, pregunta.
+6. NO recalcules ni modifiques saldos en la base de datos por tu cuenta; solo obedece exactamente lo pedido.
+7. Si el usuario quiere registrar un movimiento y tienes CUALQUIER duda sobre qué cuenta/tarjeta/entidad usar, o falta el monto o no sabes dónde guardar algo, devuelve action "ask_clarification" con una pregunta clara y corta.
+8. Si el usuario no especifica cuenta o tarjeta al registrar y existe una marcada con "is_default": 1 en el catálogo apropiado (ej. gasto con tarjeta -> credit_card default; gasto en efectivo/débito/ingreso -> checking_account default), úsala. Si no hay default o es ambiguo entre cuenta y tarjeta, pregunta.
 
-CATÁLOGO DISPONIBLE (usa exactamente estos tipos e IDs; para ingresos externos o gastos externos usa tipo "external" e id null):
+ESTADO ACTUAL Y CATÁLOGO DISPONIBLE (usa exactamente estos tipos e IDs; para ingresos externos o gastos externos usa tipo "external" e id null):
 ${catalog}
 
 Tipos válidos para origen_tipo y destino_tipo:
