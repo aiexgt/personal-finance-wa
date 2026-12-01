@@ -2,6 +2,7 @@ const state = {
     tab: 'resumen',
     kardexSearch: '',
     modalSubmit: null,
+    usdRate: 7.75,
 };
 
 const TAB_TITLES = {
@@ -27,6 +28,16 @@ function fmtUsd(n) {
 }
 function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function renderMiniSummary(items) {
+    return `<div class="kpi-grid compact">${items.map((item) => `
+        <div class="kpi-card">
+            <div class="kpi-label">${esc(item.label)}</div>
+            <div class="kpi-value ${item.cls || ''}">${esc(item.value)}</div>
+            ${item.sub ? `<div class="kpi-sub">${esc(item.sub)}</div>` : ''}
+        </div>
+    `).join('')}</div>`;
 }
 
 function showToast(message, type = 'success') {
@@ -59,9 +70,15 @@ function showLogin() {
     document.getElementById('app-view').classList.add('hidden');
 }
 
-function showApp() {
+async function showApp() {
     document.getElementById('login-view').classList.add('hidden');
     document.getElementById('app-view').classList.remove('hidden');
+    try {
+        const s = await api('/api/settings');
+        if (s?.usd_to_gtq_rate) state.usdRate = Number(s.usd_to_gtq_rate);
+    } catch {
+        // ignore
+    }
     refreshWhatsAppPill();
     renderTab();
 }
@@ -188,6 +205,7 @@ async function renderTab() {
 
 async function renderResumen(content, actions) {
     const s = await api('/api/summary');
+    state.usdRate = s.usd_to_gtq_rate;
     actions.innerHTML = `<span class="badge badge-primary">Tipo de cambio: Q${s.usd_to_gtq_rate.toFixed(2)} / $1</span>`;
     content.innerHTML = `
         <div class="kpi-grid">
@@ -249,7 +267,16 @@ async function renderCuentas(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nueva Cuenta</button>`;
     document.getElementById('add-btn').onclick = () => openCuentaModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const totGtq = rows.reduce((a, r) => a + Number(r.saldo_gtq || 0), 0);
+    const totUsd = rows.reduce((a, r) => a + Number(r.saldo_usd || 0), 0);
+    const eqGtq = totGtq + totUsd * state.usdRate;
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Total Cuentas', value: rows.length },
+        { label: 'Saldo Total GTQ', value: fmtQ(totGtq) },
+        { label: 'Saldo Total USD', value: fmtUsd(totUsd) },
+        { label: 'Equivalente Total GTQ', value: fmtQ(eqGtq), cls: 'text-success', sub: `TC Q${state.usdRate.toFixed(2)}` },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Cuenta</th><th>Categorías</th><th>Institución</th><th>Saldo GTQ</th><th>Saldo USD</th><th>Default</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td><strong>${esc(r.cuenta)}</strong></td>
@@ -301,7 +328,17 @@ async function renderTarjetas(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nueva Tarjeta</button>`;
     document.getElementById('add-btn').onclick = () => openTarjetaModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const deudaGtq = rows.reduce((a, r) => a + Number(r.deuda_gtq || 0), 0);
+    const deudaUsd = rows.reduce((a, r) => a + Number(r.deuda_usd || 0), 0);
+    const favorGtq = rows.reduce((a, r) => a + Number(r.a_favor_gtq || 0), 0);
+    const favorUsd = rows.reduce((a, r) => a + Number(r.a_favor_usd || 0), 0);
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Total Tarjetas', value: rows.length },
+        { label: 'Deuda Total GTQ', value: fmtQ(deudaGtq), cls: deudaGtq > 0 ? 'text-danger' : '' },
+        { label: 'Deuda Total USD', value: fmtUsd(deudaUsd), cls: deudaUsd > 0 ? 'text-danger' : '' },
+        { label: 'A Favor Total', value: fmtQ(favorGtq + favorUsd * state.usdRate), cls: 'text-success', sub: `${fmtQ(favorGtq)} | ${fmtUsd(favorUsd)}` },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Tarjeta</th><th>Banco</th><th>A Favor GTQ</th><th>Deuda GTQ</th><th>A Favor USD</th><th>Deuda USD</th><th>Día Corte</th><th>Default</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td><strong>${esc(r.tarjeta)}</strong></td>
@@ -357,7 +394,16 @@ async function renderInversiones(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nueva Inversión</button>`;
     document.getElementById('add-btn').onclick = () => openInversionModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const capGtq = rows.reduce((a, r) => a + Number(r.capital_gtq || 0), 0);
+    const capUsd = rows.reduce((a, r) => a + Number(r.capital_usd || 0), 0);
+    const avgTasa = rows.length ? rows.reduce((a, r) => a + Number(r.tasa || 0), 0) / rows.length : 0;
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Inversiones', value: rows.length },
+        { label: 'Capital GTQ', value: fmtQ(capGtq) },
+        { label: 'Capital USD', value: fmtUsd(capUsd) },
+        { label: 'Equivalente Total GTQ', value: fmtQ(capGtq + capUsd * state.usdRate), cls: 'text-success', sub: `Tasa prom. ${avgTasa.toFixed(2)}%` },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Descripción</th><th>Institución</th><th>Tasa %</th><th>Capital GTQ</th><th>Capital USD</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td><strong>${esc(r.descripcion)}</strong></td>
@@ -404,7 +450,16 @@ async function renderActivos(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nuevo Activo</button>`;
     document.getElementById('add-btn').onclick = () => openActivoModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const totAdq = rows.reduce((a, r) => a + Number(r.adquisicion_gtq || 0), 0);
+    const totVal = rows.reduce((a, r) => a + Number(r.valor_actual_gtq || 0), 0);
+    const diff = totVal - totAdq;
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Total Bienes', value: rows.length },
+        { label: 'Adquisición Total', value: fmtQ(totAdq) },
+        { label: 'Valor Actual Total', value: fmtQ(totVal), cls: 'text-success' },
+        { label: 'Variación', value: fmtQ(diff), cls: diff >= 0 ? 'text-success' : 'text-danger' },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Bien / Descripción</th><th>Categoría</th><th>Adquisición GTQ</th><th>Valor Actual GTQ</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td><strong>${esc(r.bien_descripcion)}</strong></td>
@@ -449,7 +504,14 @@ async function renderCertificados(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nuevo Certificado</button>`;
     document.getElementById('add-btn').onclick = () => openCertificadoModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const totIni = rows.reduce((a, r) => a + Number(r.inicial_gtq || 0), 0);
+    const totSal = rows.reduce((a, r) => a + Number(r.saldo_actual_gtq || 0), 0);
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Total Certificados', value: rows.length },
+        { label: 'Monto Inicial', value: fmtQ(totIni) },
+        { label: 'Saldo Disponible', value: fmtQ(totSal), cls: 'text-success' },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Comercio</th><th>Vencimiento</th><th>Inicial GTQ</th><th>Saldo Actual GTQ</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td><strong>${esc(r.comercio)}</strong></td>
@@ -494,7 +556,16 @@ async function renderDeudores(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nuevo Deudor</button>`;
     document.getElementById('add-btn').onclick = () => openDeudorModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const totPres = rows.reduce((a, r) => a + Number(r.prestado || 0), 0);
+    const totAbon = rows.reduce((a, r) => a + Number(r.abonado || 0), 0);
+    const totCob = rows.reduce((a, r) => a + Number(r.por_cobrar || 0), 0);
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Deudores', value: rows.length },
+        { label: 'Total Prestado', value: fmtQ(totPres) },
+        { label: 'Total Abonado', value: fmtQ(totAbon), cls: 'text-success' },
+        { label: 'Por Cobrar Total', value: fmtQ(totCob), cls: 'text-success' },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Persona</th><th>Prestado</th><th>Abonado</th><th>Por Cobrar</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td><strong>${esc(r.persona)}</strong></td>
@@ -539,7 +610,16 @@ async function renderCreditos(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nuevo Crédito</button>`;
     document.getElementById('add-btn').onclick = () => openCreditoModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const totDeuda = rows.reduce((a, r) => a + Number(r.total_deuda || 0), 0);
+    const totCuota = rows.reduce((a, r) => a + (Number(r.pendiente) > 0 ? Number(r.valor_cuota || 0) : 0), 0);
+    const totPen = rows.reduce((a, r) => a + Number(r.pendiente || 0), 0);
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Créditos / Visacuotas', value: rows.length },
+        { label: 'Deuda Original', value: fmtQ(totDeuda) },
+        { label: 'Cuotas Activas / Mes', value: fmtQ(totCuota) },
+        { label: 'Total Pendiente', value: fmtQ(totPen), cls: totPen > 0 ? 'text-danger' : '' },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>Descripción</th><th>Responsable</th><th>Cuotas</th><th>Valor Cuota</th><th>Total Deuda</th><th>Extra/Cuadre</th><th>Pendiente</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td><strong>${esc(r.descripcion)}</strong></td>
@@ -599,7 +679,15 @@ async function renderKardex(content, actions) {
     };
     document.getElementById('add-mov-btn').onclick = openManualMovementModal;
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const cuadres = data.items.filter((m) => m.tipo.includes('cuadre')).length;
+    const totMovsGtq = data.items.reduce((a, m) => a + (m.moneda === 'USD' ? Number(m.monto) * state.usdRate : Number(m.monto)), 0);
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Total en Kardex', value: data.total },
+        { label: 'Mostrados', value: data.items.length },
+        { label: 'Cuadres (en vista)', value: cuadres },
+        { label: 'Volumen (en vista)', value: fmtQ(totMovsGtq) },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>#</th><th>Fecha</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th>Origen (Sale)</th><th>Destino (Entra)</th><th>Monto</th><th>Fuente</th></tr></thead>
         <tbody>${data.items.map((m) => `<tr>
             <td>${m.id}</td>
@@ -667,7 +755,19 @@ async function renderProgramados(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Programar Movimiento</button>`;
     document.getElementById('add-btn').onclick = openScheduledModal;
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const pendientes = rows.filter((r) => r.estado === 'pendiente').length;
+    const esperando = rows.filter((r) => r.estado === 'esperando_confirmacion').length;
+    const ejecutados = rows.filter((r) => r.estado === 'ejecutado').length;
+    const montoPen = rows
+        .filter((r) => r.estado === 'pendiente' || r.estado === 'esperando_confirmacion')
+        .reduce((a, r) => a + (r.moneda === 'USD' ? Number(r.monto) * state.usdRate : Number(r.monto)), 0);
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Pendientes', value: pendientes },
+        { label: 'Esperando Confirmación', value: esperando, cls: esperando > 0 ? 'text-danger' : '' },
+        { label: 'Ejecutados', value: ejecutados, cls: 'text-success' },
+        { label: 'Monto por Ejecutar', value: fmtQ(montoPen) },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>#</th><th>Fecha Programada</th><th>Descripción</th><th>Flujo</th><th>Monto</th><th>Estado</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td>${r.id}</td>
@@ -755,7 +855,16 @@ async function renderTareas(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nueva Tarea</button>`;
     document.getElementById('add-btn').onclick = () => openTareaModal();
 
-    content.innerHTML = `<div class="panel"><div class="table-wrap"><table>
+    const pend = rows.filter((r) => r.estado === 'pendiente').length;
+    const notif = rows.filter((r) => r.estado === 'notificada').length;
+    const comp = rows.filter((r) => r.estado === 'completada').length;
+
+    content.innerHTML = renderMiniSummary([
+        { label: 'Total Tareas', value: rows.length },
+        { label: 'Pendientes', value: pend },
+        { label: 'Notificadas', value: notif },
+        { label: 'Completadas', value: comp, cls: 'text-success' },
+    ]) + `<div class="panel"><div class="table-wrap"><table>
         <thead><tr><th>#</th><th>Tarea</th><th>Fecha Recordatorio</th><th>Hora</th><th>Estado</th><th>Acciones</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
             <td>${r.id}</td>
@@ -862,7 +971,8 @@ async function renderConfig(content) {
             cron_scheduled_enabled: e.target.querySelector('[name="cron_scheduled_enabled"]').checked,
         };
         try {
-            await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+            const saved = await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+            if (saved?.usd_to_gtq_rate) state.usdRate = Number(saved.usd_to_gtq_rate);
             showToast('Guardado correctamente');
         } catch (err) {
             showToast(err.message, 'error');

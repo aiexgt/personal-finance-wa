@@ -232,6 +232,18 @@ body {
     margin-bottom: 24px;
 }
 
+.kpi-grid.compact {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.kpi-grid.compact .kpi-card {
+    padding: 14px 16px;
+}
+.kpi-grid.compact .kpi-value {
+    font-size: 1.25rem;
+}
+
 .kpi-card {
     background: var(--surface);
     border: 1px solid var(--border);
