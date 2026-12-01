@@ -1013,6 +1013,7 @@ async function renderConfig(content) {
 const sidebarEl = document.querySelector('.sidebar');
 const sidebarBackdrop = document.getElementById('sidebar-backdrop');
 const menuToggleBtn = document.getElementById('menu-toggle');
+const menuCloseBtn = document.getElementById('menu-close');
 
 function closeMobileMenu() {
     sidebarEl?.classList.remove('open');
@@ -1024,6 +1025,7 @@ menuToggleBtn?.addEventListener('click', () => {
     sidebarBackdrop?.classList.toggle('hidden');
 });
 
+menuCloseBtn?.addEventListener('click', closeMobileMenu);
 sidebarBackdrop?.addEventListener('click', closeMobileMenu);
 
 // Navigation & Auth wiring

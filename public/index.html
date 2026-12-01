@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Asistente Financiero — Admin</title>
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=3" />
 </head>
 <body>
     <div id="toast-container" aria-live="polite"></div>
@@ -37,10 +37,11 @@
         <aside class="sidebar">
             <div class="sidebar-brand">
                 <div class="brand-badge">WA</div>
-                <div>
+                <div style="flex:1;min-width:0;">
                     <div class="brand-title">Finanzas WA</div>
                     <div class="brand-sub" id="wa-pill">WhatsApp: ...</div>
                 </div>
+                <button id="menu-close" class="menu-close" aria-label="Cerrar menú">✕</button>
             </div>
 
             <nav class="nav-list" id="nav-list">
@@ -94,6 +95,6 @@
         </div>
     </div>
 
-    <script src="/app.js"></script>
+    <script src="/app.js?v=3"></script>
 </body>
 </html>
