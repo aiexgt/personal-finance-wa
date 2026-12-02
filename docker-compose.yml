@@ -2,8 +2,9 @@ services:
   whatsapp-finance-assistant:
     build: .
     restart: unless-stopped
-    ports:
-      - "3005:3000"
+    mem_limit: 512m
+    expose:
+      - "3000"
     environment:
       - PORT=3000
       - NODE_ENV=production
