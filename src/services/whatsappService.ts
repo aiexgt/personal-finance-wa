@@ -11,7 +11,7 @@ import QRCode from 'qrcode';
 import { env } from '../config/env';
 import { db } from '../db/database';
 import { tryHandleFixedCommand } from './whatsappCommands';
-import { interpretWithGemini } from './geminiService';
+import { ChatTurn, interpretWithGemini } from './geminiService';
 import { executeMovement } from './kardexService';
 import { createScheduledMovement, createTask } from './financeService';
 
@@ -70,7 +70,34 @@ function setPendingClarification(jid: string, value: string | null): void {
     `).run(jid, value);
 }
 
-async function handleIncomingText(jid: string, text: string): Promise<string> {
+function getRecentHistory(jid: string): ChatTurn[] {
+    const row = db.prepare('SELECT recent_history FROM whatsapp_context WHERE jid = ?').get(jid) as
+        | { recent_history: string | null }
+        | undefined;
+    if (!row?.recent_history) return [];
+    try {
+        const parsed = JSON.parse(row.recent_history);
+        return Array.isArray(parsed) ? parsed.slice(-4) : [];
+    } catch {
+        return [];
+    }
+}
+
+function appendRecentHistory(jid: string, userText: string, assistantText: string): void {
+    const current = getRecentHistory(jid);
+    const next: ChatTurn[] = [
+        ...current,
+        { role: 'user' as const, text: userText.slice(0, 500) },
+        { role: 'assistant' as const, text: assistantText.slice(0, 500) },
+    ].slice(-4);
+    db.prepare(`
+        INSERT INTO whatsapp_context (jid, recent_history, updated_at)
+        VALUES (?, ?, datetime('now', 'localtime'))
+        ON CONFLICT(jid) DO UPDATE SET recent_history = excluded.recent_history, updated_at = excluded.updated_at
+    `).run(jid, JSON.stringify(next));
+}
+
+async function handleIncomingText(jid: string, text: string, quotedMessage: string | null): Promise<string> {
     // 1. Fixed commands never go through AI
     const fixedReply = tryHandleFixedCommand(text);
     if (fixedReply !== null) {
@@ -80,88 +107,100 @@ async function handleIncomingText(jid: string, text: string): Promise<string> {
 
     // 2. Intermediate AI (gemini-3.5-flash-lite)
     const pending = getPendingClarification(jid);
-    const decision = await interpretWithGemini(text, pending);
+    const recentHistory = getRecentHistory(jid);
+    const decision = await interpretWithGemini({
+        userMessage: text,
+        pendingClarification: pending,
+        quotedMessage,
+        recentHistory,
+    });
 
     if (decision.action === 'ask_clarification') {
         const combinedContext = pending
             ? `${pending} | Respuesta usuario: ${text} | Pregunta: ${decision.question}`
             : `Mensaje usuario: ${text} | Pregunta: ${decision.question}`;
         setPendingClarification(jid, combinedContext);
-        return `❓ ${decision.question}`;
+        const qMsg = `❓ ${decision.question}`;
+        appendRecentHistory(jid, text, qMsg);
+        return qMsg;
     }
 
     // Clear pending clarification once resolved
     setPendingClarification(jid, null);
 
+    let replyText = '';
+
     if (decision.action === 'movements') {
         if (!decision.movements.length) {
-            return '⚠️ No se detectaron movimientos válidos.';
+            replyText = '⚠️ No se detectaron movimientos válidos.';
+        } else {
+            const results: string[] = [];
+            for (const mov of decision.movements) {
+                const recorded = executeMovement({
+                    tipo: mov.tipo,
+                    categoria: mov.categoria,
+                    descripcion: mov.descripcion,
+                    origen_tipo: mov.origen_tipo,
+                    origen_id: mov.origen_id,
+                    origen_nombre: mov.origen_nombre,
+                    destino_tipo: mov.destino_tipo,
+                    destino_id: mov.destino_id,
+                    destino_nombre: mov.destino_nombre,
+                    moneda: mov.moneda || 'GTQ',
+                    monto: mov.monto,
+                    fuente: 'whatsapp',
+                });
+                results.push(
+                    `✅ *#${recorded.id}* [${recorded.categoria}] ${recorded.descripcion}\n   ${recorded.origen_nombre} ➡️ ${recorded.destino_nombre}: *${recorded.moneda} ${recorded.monto.toFixed(2)}*`
+                );
+            }
+            replyText = results.join('\n\n');
         }
-        const results: string[] = [];
-        for (const mov of decision.movements) {
-            const recorded = executeMovement({
-                tipo: mov.tipo,
-                categoria: mov.categoria,
-                descripcion: mov.descripcion,
-                origen_tipo: mov.origen_tipo,
-                origen_id: mov.origen_id,
-                origen_nombre: mov.origen_nombre,
-                destino_tipo: mov.destino_tipo,
-                destino_id: mov.destino_id,
-                destino_nombre: mov.destino_nombre,
-                moneda: mov.moneda || 'GTQ',
-                monto: mov.monto,
-                fuente: 'whatsapp',
-            });
-            results.push(
-                `✅ *#${recorded.id}* [${recorded.categoria}] ${recorded.descripcion}\n   ${recorded.origen_nombre} ➡️ ${recorded.destino_nombre}: *${recorded.moneda} ${recorded.monto.toFixed(2)}*`
-            );
-        }
-        return results.join('\n\n');
-    }
-
-    if (decision.action === 'schedule_movements') {
+    } else if (decision.action === 'schedule_movements') {
         if (!decision.scheduled.length) {
-            return '⚠️ No se detectaron movimientos para programar.';
+            replyText = '⚠️ No se detectaron movimientos para programar.';
+        } else {
+            const results: string[] = [];
+            for (const item of decision.scheduled) {
+                const created = createScheduledMovement({
+                    descripcion: item.descripcion,
+                    categoria: item.categoria,
+                    tipo: item.tipo,
+                    origen_tipo: item.origen_tipo,
+                    origen_id: item.origen_id,
+                    origen_nombre: item.origen_nombre,
+                    destino_tipo: item.destino_tipo,
+                    destino_id: item.destino_id,
+                    destino_nombre: item.destino_nombre,
+                    moneda: item.moneda || 'GTQ',
+                    monto: item.monto,
+                    fecha_programada: item.fecha_programada,
+                });
+                results.push(
+                    `⏱️ *Programado #${created.id}:* ${created.descripcion} (${created.moneda} ${created.monto.toFixed(2)}) para *${created.fecha_programada}*.\nTe pediré confirmación antes de ejecutarlo.`
+                );
+            }
+            replyText = results.join('\n\n');
         }
-        const results: string[] = [];
-        for (const item of decision.scheduled) {
-            const created = createScheduledMovement({
-                descripcion: item.descripcion,
-                categoria: item.categoria,
-                tipo: item.tipo,
-                origen_tipo: item.origen_tipo,
-                origen_id: item.origen_id,
-                origen_nombre: item.origen_nombre,
-                destino_tipo: item.destino_tipo,
-                destino_id: item.destino_id,
-                destino_nombre: item.destino_nombre,
-                moneda: item.moneda || 'GTQ',
-                monto: item.monto,
-                fecha_programada: item.fecha_programada,
-            });
-            results.push(
-                `⏱️ *Programado #${created.id}:* ${created.descripcion} (${created.moneda} ${created.monto.toFixed(2)}) para *${created.fecha_programada}*.\nTe pediré confirmación antes de ejecutarlo.`
-            );
-        }
-        return results.join('\n\n');
-    }
-
-    if (decision.action === 'create_task') {
+    } else if (decision.action === 'create_task') {
         if (!decision.tasks.length) {
-            return '⚠️ No se detectaron tareas para registrar.';
+            replyText = '⚠️ No se detectaron tareas para registrar.';
+        } else {
+            const results: string[] = [];
+            for (const t of decision.tasks) {
+                const created = createTask(t);
+                results.push(
+                    `📌 *Tarea #${created.id} guardada:* ${created.titulo} — Recordatorio: *${created.fecha_recordatorio}*${created.hora_recordatorio ? ` ${created.hora_recordatorio}` : ''}`
+                );
+            }
+            replyText = results.join('\n\n');
         }
-        const results: string[] = [];
-        for (const t of decision.tasks) {
-            const created = createTask(t);
-            results.push(
-                `📌 *Tarea #${created.id} guardada:* ${created.titulo} — Recordatorio: *${created.fecha_recordatorio}*${created.hora_recordatorio ? ` ${created.hora_recordatorio}` : ''}`
-            );
-        }
-        return results.join('\n\n');
+    } else {
+        replyText = decision.message || 'Listo.';
     }
 
-    return decision.message || 'Listo.';
+    appendRecentHistory(jid, text, replyText);
+    return replyText;
 }
 
 export async function startWhatsAppBot(): Promise<void> {
@@ -271,10 +310,17 @@ export async function startWhatsAppBot(): Promise<void> {
 
             if (!text.trim()) continue;
 
+            const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+            const quotedText =
+                quoted?.conversation ||
+                quoted?.extendedTextMessage?.text ||
+                quoted?.imageMessage?.caption ||
+                null;
+
             console.log(`[WhatsApp] Mensaje autorizado (${remoteJid}): ${text.slice(0, 80)}`);
 
             try {
-                const reply = await handleIncomingText(remoteJid, text);
+                const reply = await handleIncomingText(remoteJid, text, quotedText);
                 await sendWhatsAppText(reply, remoteJid);
             } catch (err) {
                 console.error('[WhatsApp] Error procesando mensaje:', err);

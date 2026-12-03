@@ -150,9 +150,16 @@ export function initDatabase(): void {
         CREATE TABLE IF NOT EXISTS whatsapp_context (
             jid TEXT PRIMARY KEY,
             pending_clarification TEXT,
+            recent_history TEXT DEFAULT '[]',
             updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         );
     `);
+
+    // Safe migration for existing databases
+    const cols = db.prepare('PRAGMA table_info(whatsapp_context)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'recent_history')) {
+        db.exec("ALTER TABLE whatsapp_context ADD COLUMN recent_history TEXT DEFAULT '[]'");
+    }
 
     const defaultSettings: Array<[string, string]> = [
         ['usd_to_gtq_rate', '7.75'],

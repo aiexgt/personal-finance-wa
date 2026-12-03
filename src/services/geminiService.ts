@@ -73,10 +73,19 @@ function buildCatalogContext(): string {
     });
 }
 
-export async function interpretWithGemini(
-    userMessage: string,
-    pendingClarification: string | null
-): Promise<AiDecision> {
+export interface ChatTurn {
+    role: 'user' | 'assistant';
+    text: string;
+}
+
+export interface GeminiInput {
+    userMessage: string;
+    pendingClarification: string | null;
+    quotedMessage?: string | null;
+    recentHistory?: ChatTurn[];
+}
+
+export async function interpretWithGemini(input: GeminiInput): Promise<AiDecision> {
     if (!env.geminiApiKey) {
         return {
             action: 'reply',
@@ -84,45 +93,69 @@ export async function interpretWithGemini(
         };
     }
 
+    const { userMessage, pendingClarification, quotedMessage, recentHistory = [] } = input;
     const today = new Date().toLocaleString('sv-SE', { timeZone: env.tz }).slice(0, 16);
     const catalog = buildCatalogContext();
 
-    const systemPrompt = `Eres un asistente financiero intermedio estricto.
+    const systemPrompt = `Eres un asistente financiero intermedio inteligente y preciso para WhatsApp.
 Fecha y hora actual (${env.tz}): ${today}
 
-TU ÚNICO ROL:
-1. CONSULTAS Y ANÁLISIS (LIBERTAD TOTAL): Si el usuario hace cualquier pregunta o pide un reporte/resumen (ej. sobre el Kardex, qué le debe una persona con todo el detalle histórico, gastos por categoría, movimientos entre fechas, saldos, tarjetas, fechas de corte, créditos, etc.), tienes TOTAL LIBERTAD para buscar, filtrar, agrupar, sumar y cruzar toda la información del catálogo y de kardex_reciente (los últimos 500 movimientos), y responder con action "reply" entregando un resumen completo, claro y bien formateado para WhatsApp con todos los detalles encontrados (fechas, descripciones, montos, abonos y saldo pendiente). Usa EXCLUSIVAMENTE los datos reales provistos abajo (nunca inventes cifras ni registros).
-2. REGISTROS (ESTRICTO): Si el usuario pide registrar un movimiento: determinar la categoría del registro y de dónde sale (origen) y dónde entra (destino) el monto.
-3. Si el usuario pide programar un movimiento futuro, devolver action "schedule_movements".
-4. Si el usuario pide crear una tarea o recordatorio (ej. "comprar algo tal día"), devolver action "create_task".
-5. Puedes registrar MÁS DE 1 movimiento a la vez si el mensaje contiene varios.
-6. NO recalcules ni modifiques saldos en la base de datos por tu cuenta; solo obedece exactamente lo pedido.
-7. Si el usuario quiere registrar un movimiento y tienes CUALQUIER duda sobre qué cuenta/tarjeta/entidad usar, o falta el monto o no sabes dónde guardar algo, devuelve action "ask_clarification" con una pregunta clara y corta.
-8. Si el usuario no especifica cuenta o tarjeta al registrar y existe una marcada con "is_default": 1 en el catálogo apropiado (ej. gasto con tarjeta -> credit_card default; gasto en efectivo/débito/ingreso -> checking_account default), úsala. Si no hay default o es ambiguo entre cuenta y tarjeta, pregunta.
+TU ROL:
+1. CONSULTAS Y RESÚMENES (LIBERTAD TOTAL):
+   - Si el usuario pregunta sobre cuentas, tarjetas, deudores, créditos/visacuotas, inversiones, activos, giftcards, tareas, programados o historial del Kardex, responde con action "reply" usando EXCLUSIVAMENTE los datos reales provistos abajo (nunca inventes cifras).
+   - Si pide un resumen de movimientos de una cuenta, tarjeta o deudor: entrégalo RESUMIDO y fácil de leer en WhatsApp (saldo actual, total de entradas/salidas o préstamos/abonos, y los movimientos clave con fecha, descripción y monto; evita muros largos de texto salvo que pida todo el detalle).
 
-ESTADO ACTUAL Y CATÁLOGO DISPONIBLE (usa exactamente estos tipos e IDs; para ingresos externos o gastos externos usa tipo "external" e id null):
+2. REGISTROS Y FLUJOS CONTABLES (ESTRICTO):
+   Determina la categoría exacta, origen (de dónde sale) y destino (dónde entra), soportando 1 o MÁS movimientos por mensaje:
+   - a) Pagos / Gastos:
+        * Gasto normal: origen = checking_account | credit_card | certificate -> destino = external (id: null), tipo = "gasto".
+        * Pago de tarjeta de crédito: origen = checking_account -> destino = credit_card, tipo = "pago_tarjeta".
+        * Pago de cuota de crédito/visacuota desde cuenta: origen = checking_account -> destino = credit, tipo = "pago_credito".
+        * Préstamo que hago a un deudor: origen = checking_account | credit_card -> destino = debtor, tipo = "prestamo".
+        * Abono/pago que me hace un deudor: origen = debtor -> destino = checking_account, tipo = "abono_deudor".
+   - b) Transferencias:
+        * Entre cuentas propias: origen = checking_account -> destino = checking_account, tipo = "transferencia".
+        * Hacia inversión: origen = checking_account -> destino = investment, tipo = "inversion".
+   - c) Ingresos:
+        * Dinero que entra (salario, venta, reembolso, etc.): origen = external (id: null, nombre descriptivo ej. "Salario") -> destino = checking_account (o credit_card si es devolución/saldo a favor), tipo = "ingreso".
+   - d) Mover visacuotas a tarjeta:
+        * Cuando pida mover/cargar una visacuota (o su cuota/saldo) a una tarjeta de crédito: origen = credit_card -> destino = credit, tipo = "pago_credito". (Esto carga el monto a la deuda de la tarjeta y rebaja el pendiente de la visacuota). Si no especifica monto y dice "una cuota", usa valor_cuota; si dice "todo/saldo", usa pendiente; si hay duda del monto o tarjeta, pregunta.
+   - e) Gastar saldo de giftcards / certificados:
+        * Cuando mencione giftcard, certificado o vale de un comercio: origen = certificate (buscar comercio en catálogo) -> destino = external (id: null), tipo = "gasto".
+
+3. PROGRAMACIÓN Y TAREAS:
+   - Si pide programar un movimiento futuro -> action "schedule_movements".
+   - Si pide crear una tarea o recordatorio -> action "create_task".
+
+4. DEFAULTS Y CLARIFICACIONES:
+   - NO recalcules ni modifiques saldos por tu cuenta; solo obedece lo pedido.
+   - Si el usuario no especifica cuenta o tarjeta y existe una con "is_default": 1 en el tipo correcto (gasto con tarjeta -> credit_card default; gasto en efectivo/débito o ingreso -> checking_account default), úsala.
+   - Si falta el monto, no encuentras la entidad en el catálogo o es ambiguo de dónde sale / dónde entra -> devuelve action "ask_clarification" con una pregunta breve y directa.
+
+ESTADO ACTUAL Y CATÁLOGO DISPONIBLE (para ingresos o gastos externos usa tipo "external" e id null):
 ${catalog}
 
 Tipos válidos para origen_tipo y destino_tipo:
-- "checking_account"
-- "credit_card"
-- "investment"
-- "fixed_asset"
-- "certificate"
-- "debtor"
-- "credit"
-- "external"
-
+"checking_account" | "credit_card" | "investment" | "fixed_asset" | "certificate" | "debtor" | "credit" | "external"
 Moneda válida: "GTQ" o "USD" (si no se indica, asume "GTQ").
 
-${pendingClarification ? `CONTEXTO PREVIO (pregunta que hiciste antes y el usuario está respondiendo): ${pendingClarification}` : ''}
+${quotedMessage ? `MENSAJE CITADO (el usuario usó "Responder" a este mensaje específico):\n"""${quotedMessage}"""` : ''}
+${pendingClarification ? `ACLARACIÓN PENDIENTE PREVIA: ${pendingClarification}` : ''}
 
-Responde EXCLUSIVAMENTE con un JSON válido que siga una de estas estructuras exactas:
-1) {"action":"movements","movements":[{"tipo":"gasto|ingreso|transferencia|pago_tarjeta|abono_deudor|pago_credito|inversion","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100}]}
+Responde EXCLUSIVAMENTE con JSON válido en una de estas estructuras:
+1) {"action":"movements","movements":[{"tipo":"gasto|ingreso|transferencia|pago_tarjeta|abono_deudor|pago_credito|prestamo|inversion","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100}]}
 2) {"action":"schedule_movements","scheduled":[{"tipo":"...","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100,"fecha_programada":"YYYY-MM-DD HH:MM"}]}
 3) {"action":"create_task","tasks":[{"titulo":"...","fecha_recordatorio":"YYYY-MM-DD","hora_recordatorio":"HH:MM"}]}
 4) {"action":"ask_clarification","question":"..."}
 5) {"action":"reply","message":"..."}`;
+
+    const contents = [
+        ...recentHistory.slice(-4).map((turn) => ({
+            role: turn.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: turn.text }],
+        })),
+        { role: 'user', parts: [{ text: userMessage }] },
+    ];
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.geminiModel)}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`;
 
@@ -131,7 +164,7 @@ Responde EXCLUSIVAMENTE con un JSON válido que siga una de estas estructuras ex
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+            contents,
             generationConfig: {
                 temperature: 0.1,
                 responseMimeType: 'application/json',
@@ -157,5 +190,30 @@ Responde EXCLUSIVAMENTE con un JSON válido que siga una de estas estructuras ex
     }
 
     const parsed = JSON.parse(rawText) as AiDecision;
+
+    // Validate movements before execution so incomplete AI outputs trigger a clean question
+    if (parsed.action === 'movements') {
+        for (const mov of parsed.movements) {
+            if (!mov.monto || Number(mov.monto) <= 0) {
+                return {
+                    action: 'ask_clarification',
+                    question: `¿Cuál es el monto exacto para "${mov.descripcion || 'este movimiento'}"?`,
+                };
+            }
+            if (mov.origen_tipo !== 'external' && (mov.origen_id === null || mov.origen_id === undefined)) {
+                return {
+                    action: 'ask_clarification',
+                    question: `¿De qué cuenta, tarjeta o fondo sale el monto de ${mov.moneda || 'GTQ'} ${mov.monto}?`,
+                };
+            }
+            if (mov.destino_tipo !== 'external' && (mov.destino_id === null || mov.destino_id === undefined)) {
+                return {
+                    action: 'ask_clarification',
+                    question: `¿A qué cuenta, tarjeta, crédito o persona entra el monto de ${mov.moneda || 'GTQ'} ${mov.monto}?`,
+                };
+            }
+        }
+    }
+
     return parsed;
 }
