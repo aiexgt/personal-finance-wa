@@ -68,6 +68,7 @@ export function tryHandleFixedCommand(text: string): string | null {
             `📉 *Pasivos totales:* ${q(s.pasivos_totales_gtq)}`,
             `💧 *Liquidez inmediata:* ${q(s.liquidez_inmediata_gtq)}`,
             `⚖️ *Endeudamiento:* ${s.endeudamiento_pct.toFixed(2)}%`,
+            `💳 *Transferir a Pago TC:* ${q(s.monto_transferir_pago_tc_gtq)} _(Deuda TC ${q(s.desglose.tarjetas_deuda_gtq)} - Deudores ${q(s.desglose.deudores_por_cobrar_gtq)})_`,
             '',
             '📅 *Flujo del mes:*',
             `• Ingresos: ${q(s.flujo_mes_ingresos_gtq)}`,

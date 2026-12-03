@@ -73,6 +73,7 @@ export function getFinancialSummary(): FinancialSummary {
 
     ingresosMes = round2(ingresosMes);
     gastosMes = round2(gastosMes);
+    const montoTransferirPagoTc = round2(tarjetasDeudaGtq - deudoresGtq);
 
     return {
         usd_to_gtq_rate: rate,
@@ -84,6 +85,7 @@ export function getFinancialSummary(): FinancialSummary {
         flujo_mes_ingresos_gtq: ingresosMes,
         flujo_mes_gastos_gtq: gastosMes,
         flujo_mes_neto_gtq: round2(ingresosMes - gastosMes),
+        monto_transferir_pago_tc_gtq: montoTransferirPagoTc,
         desglose: {
             cuentas_corrientes_gtq: cuentasGtq,
             tarjetas_a_favor_gtq: tarjetasAFavorGtq,

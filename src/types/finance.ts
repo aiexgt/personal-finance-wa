@@ -143,6 +143,7 @@ export interface FinancialSummary {
     flujo_mes_ingresos_gtq: number;
     flujo_mes_gastos_gtq: number;
     flujo_mes_neto_gtq: number;
+    monto_transferir_pago_tc_gtq: number;
     desglose: {
         cuentas_corrientes_gtq: number;
         tarjetas_a_favor_gtq: number;
