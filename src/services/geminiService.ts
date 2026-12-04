@@ -143,7 +143,7 @@ Moneda válida: "GTQ" o "USD" (si no se indica, asume "GTQ").
 ${quotedMessage ? `MENSAJE CITADO (el usuario usó "Responder" a este mensaje específico):\n"""${quotedMessage}"""` : ''}
 ${pendingClarification ? `ACLARACIÓN PENDIENTE PREVIA: ${pendingClarification}` : ''}
 
-Responde EXCLUSIVAMENTE con JSON válido en una de estas estructuras:
+Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y saltos de línea \n dentro de los strings) en una de estas estructuras:
 1) {"action":"movements","movements":[{"tipo":"gasto|ingreso|transferencia|pago_tarjeta|abono_deudor|pago_credito|prestamo|inversion","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100}]}
 2) {"action":"schedule_movements","scheduled":[{"tipo":"...","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100,"fecha_programada":"YYYY-MM-DD HH:MM"}]}
 3) {"action":"create_task","tasks":[{"titulo":"...","fecha_recordatorio":"YYYY-MM-DD","hora_recordatorio":"HH:MM"}]}
@@ -190,7 +190,7 @@ Responde EXCLUSIVAMENTE con JSON válido en una de estas estructuras:
         };
     }
 
-    const parsed = JSON.parse(rawText) as AiDecision;
+    const parsed = safeParseAiDecision(rawText);
 
     // Validate movements before execution so incomplete AI outputs trigger a clean question
     if (parsed.action === 'movements') {
@@ -217,4 +217,45 @@ Responde EXCLUSIVAMENTE con JSON válido en una de estas estructuras:
     }
 
     return parsed;
+}
+
+function safeParseAiDecision(rawText: string): AiDecision {
+    const trimmed = rawText.trim();
+    try {
+        return JSON.parse(trimmed) as AiDecision;
+    } catch {
+        // Strip markdown fences if present
+        const stripped = trimmed
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+        try {
+            return JSON.parse(stripped) as AiDecision;
+        } catch {
+            // Extract outermost {...}
+            const firstBrace = stripped.indexOf('{');
+            const lastBrace = stripped.lastIndexOf('}');
+            if (firstBrace !== -1 && lastBrace > firstBrace) {
+                const slice = stripped.slice(firstBrace, lastBrace + 1);
+                try {
+                    return JSON.parse(slice) as AiDecision;
+                } catch {
+                    // Fallback: if it's a "reply" whose message had unescaped quotes/newlines
+                    const replyMatch = slice.match(/"action"\s*:\s*"reply"\s*,\s*"message"\s*:\s*"([\s\S]*)"\s*\}$/);
+                    if (replyMatch?.[1]) {
+                        return {
+                            action: 'reply',
+                            message: replyMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"'),
+                        };
+                    }
+                }
+            }
+
+            console.error('[Gemini] JSON inválido recibido:', rawText.slice(0, 400));
+            return {
+                action: 'ask_clarification',
+                question: 'No pude procesar bien la respuesta de la IA. ¿Podrías repetir o reformular tu mensaje?',
+            };
+        }
+    }
 }
