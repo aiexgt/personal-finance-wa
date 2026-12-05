@@ -153,5 +153,6 @@ export interface FinancialSummary {
         deudores_por_cobrar_gtq: number;
         tarjetas_deuda_gtq: number;
         creditos_pendiente_gtq: number;
+        cuenta_pago_tc_gtq: number;
     };
 }

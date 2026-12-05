@@ -73,7 +73,12 @@ export function getFinancialSummary(): FinancialSummary {
 
     ingresosMes = round2(ingresosMes);
     gastosMes = round2(gastosMes);
-    const montoTransferirPagoTc = round2(tarjetasDeudaGtq - deudoresGtq);
+    const cuentaPagoTcGtq = round2(
+        accounts
+            .filter((a) => /pago\s*tc/i.test(a.cuenta) || /pago\s*tc/i.test(a.categorias))
+            .reduce((acc, a) => acc + a.saldo_gtq + a.saldo_usd * rate, 0)
+    );
+    const montoTransferirPagoTc = round2(tarjetasDeudaGtq - deudoresGtq - cuentaPagoTcGtq);
 
     return {
         usd_to_gtq_rate: rate,
@@ -95,6 +100,7 @@ export function getFinancialSummary(): FinancialSummary {
             deudores_por_cobrar_gtq: deudoresGtq,
             tarjetas_deuda_gtq: tarjetasDeudaGtq,
             creditos_pendiente_gtq: creditosPendienteGtq,
+            cuenta_pago_tc_gtq: cuentaPagoTcGtq,
         },
     };
 }

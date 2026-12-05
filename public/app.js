@@ -260,7 +260,7 @@ async function renderResumen(content, actions) {
             <div class="kpi-card">
                 <div class="kpi-label">Transferir a Pago TC</div>
                 <div class="kpi-value ${s.monto_transferir_pago_tc_gtq > 0 ? 'text-danger' : 'text-success'}">${fmtQ(s.monto_transferir_pago_tc_gtq)}</div>
-                <div class="kpi-sub">Deuda TC (${fmtQ(s.desglose.tarjetas_deuda_gtq)}) - Deudores (${fmtQ(s.desglose.deudores_por_cobrar_gtq)})</div>
+                <div class="kpi-sub">Deuda TC (${fmtQ(s.desglose.tarjetas_deuda_gtq)}) - Deudores (${fmtQ(s.desglose.deudores_por_cobrar_gtq)}) - Pago TC (${fmtQ(s.desglose.cuenta_pago_tc_gtq)})</div>
             </div>
         </div>
 
