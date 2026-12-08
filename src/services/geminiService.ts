@@ -128,10 +128,13 @@ TU ROL:
    - Si pide programar un movimiento futuro -> action "schedule_movements".
    - Si pide crear una tarea o recordatorio -> action "create_task".
 
-4. DEFAULTS Y CLARIFICACIONES:
+4. DEFAULTS Y REGISTRO DIRECTO (NO PREGUNTAR POR ORIGEN/DESTINO):
    - NO recalcules ni modifiques saldos por tu cuenta; solo obedece lo pedido.
-   - Si el usuario no especifica cuenta o tarjeta y existe una con "is_default": 1 en el tipo correcto (gasto con tarjeta -> credit_card default; gasto en efectivo/débito o ingreso -> checking_account default), úsala.
-   - Si falta el monto, no encuentras la entidad en el catálogo o es ambiguo de dónde sale / dónde entra -> devuelve action "ask_clarification" con una pregunta breve y directa.
+   - NUNCA preguntes de dónde salió o a dónde entró el dinero si el usuario no lo mencionó. Regístralo directamente:
+     * Si es un gasto y no indica de dónde salió: usa la cuenta con "is_default": 1 (o la tarjeta con "is_default": 1 si mencionó tarjeta). Si no hay ninguna cuenta/tarjeta default, usa origen_tipo "external", origen_id null, origen_nombre "Sin especificar".
+     * Si es un ingreso y no indica a dónde entró: usa la cuenta con "is_default": 1. Si no hay cuenta default, usa destino_tipo "external", destino_id null, destino_nombre "Sin especificar".
+     * Si menciona solo una cuenta/tarjeta/deudor/giftcard y no la otra parte, usa "external" (id: null) en la otra parte.
+   - ÚNICAMENTE devuelve action "ask_clarification" si falta el monto numérico y es imposible saber cuánto registrar.
 
 ESTADO ACTUAL Y CATÁLOGO DISPONIBLE (para ingresos o gastos externos usa tipo "external" e id null):
 ${catalog}
@@ -192,8 +195,11 @@ Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y sa
 
     const parsed = safeParseAiDecision(rawText);
 
-    // Validate movements before execution so incomplete AI outputs trigger a clean question
+    // Validate movements before execution: only ask if amount is missing; otherwise fallback to default or external
     if (parsed.action === 'movements') {
+        const defaultAcc = listCheckingAccounts().find((a) => a.is_default) || listCheckingAccounts()[0];
+        const defaultCard = listCreditCards().find((c) => c.is_default) || listCreditCards()[0];
+
         for (const mov of parsed.movements) {
             if (!mov.monto || Number(mov.monto) <= 0) {
                 return {
@@ -202,16 +208,30 @@ Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y sa
                 };
             }
             if (mov.origen_tipo !== 'external' && (mov.origen_id === null || mov.origen_id === undefined)) {
-                return {
-                    action: 'ask_clarification',
-                    question: `¿De qué cuenta, tarjeta o fondo sale el monto de ${mov.moneda || 'GTQ'} ${mov.monto}?`,
-                };
+                if (mov.origen_tipo === 'credit_card' && defaultCard) {
+                    mov.origen_id = defaultCard.id;
+                    mov.origen_nombre = defaultCard.tarjeta;
+                } else if (mov.origen_tipo === 'checking_account' && defaultAcc) {
+                    mov.origen_id = defaultAcc.id;
+                    mov.origen_nombre = defaultAcc.cuenta;
+                } else {
+                    mov.origen_tipo = 'external';
+                    mov.origen_id = null;
+                    mov.origen_nombre = mov.origen_nombre || 'Sin especificar';
+                }
             }
             if (mov.destino_tipo !== 'external' && (mov.destino_id === null || mov.destino_id === undefined)) {
-                return {
-                    action: 'ask_clarification',
-                    question: `¿A qué cuenta, tarjeta, crédito o persona entra el monto de ${mov.moneda || 'GTQ'} ${mov.monto}?`,
-                };
+                if (mov.destino_tipo === 'credit_card' && defaultCard) {
+                    mov.destino_id = defaultCard.id;
+                    mov.destino_nombre = defaultCard.tarjeta;
+                } else if (mov.destino_tipo === 'checking_account' && defaultAcc) {
+                    mov.destino_id = defaultAcc.id;
+                    mov.destino_nombre = defaultAcc.cuenta;
+                } else {
+                    mov.destino_tipo = 'external';
+                    mov.destino_id = null;
+                    mov.destino_nombre = mov.destino_nombre || 'Sin especificar';
+                }
             }
         }
     }
