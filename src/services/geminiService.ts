@@ -131,7 +131,7 @@ TU ROL:
 4. DEFAULTS Y REGISTRO DIRECTO (NO PREGUNTAR POR ORIGEN/DESTINO):
    - NO recalcules ni modifiques saldos por tu cuenta; solo obedece lo pedido.
    - NUNCA preguntes de dónde salió o a dónde entró el dinero si el usuario no lo mencionó. Regístralo directamente:
-     * Si es un gasto y no indica de dónde salió: usa la cuenta con "is_default": 1 (o la tarjeta con "is_default": 1 si mencionó tarjeta). Si no hay ninguna cuenta/tarjeta default, usa origen_tipo "external", origen_id null, origen_nombre "Sin especificar".
+     * REGLA DE GASTOS: Si es un gasto y el usuario no indica de dónde salió, usa SIEMPRE la tarjeta de crédito con "is_default": 1 (credit_card default). Si no existe ninguna tarjeta default, usa la cuenta con "is_default": 1, y si tampoco hay cuenta default, usa origen_tipo "external", origen_id null, origen_nombre "Sin especificar".
      * Si es un ingreso y no indica a dónde entró: usa la cuenta con "is_default": 1. Si no hay cuenta default, usa destino_tipo "external", destino_id null, destino_nombre "Sin especificar".
      * Si menciona solo una cuenta/tarjeta/deudor/giftcard y no la otra parte, usa "external" (id: null) en la otra parte.
    - ÚNICAMENTE devuelve action "ask_clarification" si falta el monto numérico y es imposible saber cuánto registrar.
@@ -207,8 +207,20 @@ Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y sa
                     question: `¿Cuál es el monto exacto para "${mov.descripcion || 'este movimiento'}"?`,
                 };
             }
-            if (mov.origen_tipo !== 'external' && (mov.origen_id === null || mov.origen_id === undefined)) {
-                if (mov.origen_tipo === 'credit_card' && defaultCard) {
+            const isUnspecifiedExternalOrigin =
+                mov.origen_tipo === 'external' &&
+                (!mov.origen_nombre || /^(sin especificar|externo|gasto|efectivo no especificado)$/i.test(mov.origen_nombre.trim()));
+
+            if (mov.tipo === 'gasto' && isUnspecifiedExternalOrigin && defaultCard) {
+                mov.origen_tipo = 'credit_card';
+                mov.origen_id = defaultCard.id;
+                mov.origen_nombre = defaultCard.tarjeta;
+            } else if (mov.origen_tipo !== 'external' && (mov.origen_id === null || mov.origen_id === undefined)) {
+                if (mov.tipo === 'gasto' && defaultCard) {
+                    mov.origen_tipo = 'credit_card';
+                    mov.origen_id = defaultCard.id;
+                    mov.origen_nombre = defaultCard.tarjeta;
+                } else if (mov.origen_tipo === 'credit_card' && defaultCard) {
                     mov.origen_id = defaultCard.id;
                     mov.origen_nombre = defaultCard.tarjeta;
                 } else if (mov.origen_tipo === 'checking_account' && defaultAcc) {
