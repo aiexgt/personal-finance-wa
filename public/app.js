@@ -3,10 +3,12 @@ const state = {
     kardexSearch: '',
     modalSubmit: null,
     usdRate: 7.75,
+    regMode: 'gasto',
 };
 
 const TAB_TITLES = {
     resumen: 'Resumen de Cuentas',
+    registrar: 'Registrar Movimiento',
     cuentas: 'Cuentas Corrientes',
     tarjetas: 'Tarjetas de Crédito',
     inversiones: 'Inversiones y Plazos Fijos',
@@ -181,6 +183,9 @@ async function renderTab() {
             case 'resumen':
                 await renderResumen(content, actions);
                 break;
+            case 'registrar':
+                await renderRegistrar(content, actions);
+                break;
             case 'cuentas':
                 await renderCuentas(content, actions);
                 break;
@@ -283,6 +288,238 @@ async function renderResumen(content, actions) {
             </div>
         </div>
     `;
+}
+
+async function renderRegistrar(content) {
+    const [accounts, cards, certs, investments, credits, debtors, kardex] = await Promise.all([
+        api('/api/checking-accounts'),
+        api('/api/credit-cards'),
+        api('/api/certificates'),
+        api('/api/investments'),
+        api('/api/credits'),
+        api('/api/debtors'),
+        api('/api/kardex?limit=5'),
+    ]);
+
+    const cardOpts = cards.map((c) => `<option value="credit_card:${c.id}:${esc(c.tarjeta)}" ${c.is_default ? 'selected' : ''}>💳 ${esc(c.tarjeta)} (Deuda ${fmtQ(c.deuda_gtq)})</option>`).join('');
+    const accOpts = accounts.map((a) => `<option value="checking_account:${a.id}:${esc(a.cuenta)}" ${a.is_default ? 'selected' : ''}>🏦 ${esc(a.cuenta)} (${fmtQ(a.saldo_gtq)})</option>`).join('');
+    const accOptsNoDefault = accounts.map((a) => `<option value="checking_account:${a.id}:${esc(a.cuenta)}">🏦 ${esc(a.cuenta)} (${fmtQ(a.saldo_gtq)})</option>`).join('');
+    const certOpts = certs.map((c) => `<option value="certificate:${c.id}:${esc(c.comercio)}">🎟️ ${esc(c.comercio)} (${fmtQ(c.saldo_actual_gtq)})</option>`).join('');
+    const invOpts = investments.map((i) => `<option value="investment:${i.id}:${esc(i.descripcion)}">📈 ${esc(i.descripcion)}</option>`).join('');
+    const credOpts = credits.map((c) => `<option value="credit:${c.id}:${esc(c.descripcion)}">📄 ${esc(c.descripcion)} (Pend. ${fmtQ(c.pendiente)})</option>`).join('');
+    const debtOpts = debtors.map((d) => `<option value="debtor:${d.id}:${esc(d.persona)}">🤝 ${esc(d.persona)} (Por cobrar ${fmtQ(d.por_cobrar)})</option>`).join('');
+
+    const mode = state.regMode;
+    let flowFields = '';
+
+    if (mode === 'gasto') {
+        flowFields = `
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label>De dónde sale (Tarjeta / Cuenta / Giftcard)</label>
+                    <select name="origen" required>
+                        ${cardOpts}
+                        ${accOptsNoDefault}
+                        ${certOpts}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Comercio / Destino</label>
+                    <input name="destino_externo" type="text" placeholder="Ej. Supermercado, Gasolina..." value="Externo" required />
+                </div>
+            </div>
+        `;
+    } else if (mode === 'ingreso') {
+        flowFields = `
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label>Fuente del Ingreso</label>
+                    <input name="origen_externo" type="text" placeholder="Ej. Salario, Venta, Reembolso..." value="Ingreso Externo" required />
+                </div>
+                <div class="form-group">
+                    <label>A dónde entra (Cuenta / Tarjeta)</label>
+                    <select name="destino" required>
+                        ${accOpts}
+                        ${cards.map((c) => `<option value="credit_card:${c.id}:${esc(c.tarjeta)}">💳 ${esc(c.tarjeta)}</option>`).join('')}
+                        ${invOpts}
+                        ${certOpts}
+                    </select>
+                </div>
+            </div>
+        `;
+    } else {
+        flowFields = `
+            <div class="form-grid-2">
+                <div class="form-group">
+                    <label>Origen (De dónde sale)</label>
+                    <select name="origen" required>
+                        ${accOpts}
+                        ${cards.map((c) => `<option value="credit_card:${c.id}:${esc(c.tarjeta)}">💳 ${esc(c.tarjeta)}</option>`).join('')}
+                        ${debtOpts}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Destino (A dónde entra)</label>
+                    <select name="destino" required>
+                        ${accOptsNoDefault}
+                        ${cards.map((c) => `<option value="credit_card:${c.id}:${esc(c.tarjeta)}">💳 Pago TC: ${esc(c.tarjeta)}</option>`).join('')}
+                        ${invOpts}
+                        ${credOpts}
+                        ${debtOpts}
+                    </select>
+                </div>
+            </div>
+        `;
+    }
+
+    const defaultCat = mode === 'gasto' ? 'Alimentación' : mode === 'ingreso' ? 'Salario' : 'Transferencia';
+
+    content.innerHTML = `
+        <div class="panel">
+            <div class="panel-header"><h3>Registro Manual de Movimiento</h3></div>
+            <div class="panel-body">
+                <div class="mode-tabs">
+                    <button type="button" class="mode-tab ${mode === 'gasto' ? 'active' : ''}" data-mode="gasto">💸 Gasto</button>
+                    <button type="button" class="mode-tab ${mode === 'ingreso' ? 'active' : ''}" data-mode="ingreso">💰 Ingreso</button>
+                    <button type="button" class="mode-tab ${mode === 'transferencia' ? 'active' : ''}" data-mode="transferencia">🔄 Transferencia</button>
+                </div>
+
+                <form id="manual-reg-form">
+                    ${flowFields}
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label>Categoría</label>
+                            <input name="categoria" list="cat-suggestions" value="${esc(defaultCat)}" required />
+                            <datalist id="cat-suggestions">
+                                <option value="Alimentación"></option>
+                                <option value="Transporte"></option>
+                                <option value="Servicios"></option>
+                                <option value="Salud"></option>
+                                <option value="Entretenimiento"></option>
+                                <option value="Salario"></option>
+                                <option value="Ventas"></option>
+                                <option value="Transferencia"></option>
+                                <option value="Pago Tarjeta"></option>
+                                <option value="Otros"></option>
+                            </datalist>
+                        </div>
+                        <div class="form-group">
+                            <label>Descripción</label>
+                            <input name="descripcion" type="text" placeholder="Detalle del movimiento..." required />
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label>Moneda</label>
+                            <select name="moneda">
+                                <option value="GTQ">GTQ (Quetzales)</option>
+                                <option value="USD">USD (Dólares)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Monto</label>
+                            <input name="monto" type="number" step="0.01" min="0.01" placeholder="0.00" required />
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-full">Registrar Movimiento en Kardex</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header"><h3>Últimos 5 Movimientos</h3></div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>#</th><th>Fecha</th><th>Categoría</th><th>Descripción</th><th>Flujo</th><th>Monto</th></tr></thead>
+                    <tbody>${kardex.items.map((m) => `<tr>
+                        <td>${m.id}</td>
+                        <td>${esc(m.fecha)}</td>
+                        <td>${esc(m.categoria)}</td>
+                        <td>${esc(m.descripcion)}</td>
+                        <td>${esc(m.origen_nombre)} ➡️ ${esc(m.destino_nombre)}</td>
+                        <td><strong>${esc(m.moneda)} ${Number(m.monto).toFixed(2)}</strong></td>
+                    </tr>`).join('') || '<tr><td colspan="6">Sin movimientos</td></tr>'}</tbody>
+                </table>
+            </div>
+        </div>
+    `;
+
+    content.querySelectorAll('.mode-tab').forEach((btn) => {
+        btn.onclick = () => {
+            state.regMode = btn.dataset.mode;
+            renderTab();
+        };
+    });
+
+    document.getElementById('manual-reg-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+
+        let origen_tipo = 'external';
+        let origen_id = null;
+        let origen_nombre = 'Externo';
+        let destino_tipo = 'external';
+        let destino_id = null;
+        let destino_nombre = 'Externo';
+        let tipo = mode;
+
+        if (mode === 'gasto') {
+            const [oType, oId, ...oRest] = String(fd.get('origen')).split(':');
+            origen_tipo = oType;
+            origen_id = Number(oId);
+            origen_nombre = oRest.join(':');
+            destino_nombre = String(fd.get('destino_externo') || 'Externo').trim();
+        } else if (mode === 'ingreso') {
+            origen_nombre = String(fd.get('origen_externo') || 'Ingreso Externo').trim();
+            const [dType, dId, ...dRest] = String(fd.get('destino')).split(':');
+            destino_tipo = dType;
+            destino_id = Number(dId);
+            destino_nombre = dRest.join(':');
+        } else {
+            const [oType, oId, ...oRest] = String(fd.get('origen')).split(':');
+            const [dType, dId, ...dRest] = String(fd.get('destino')).split(':');
+            origen_tipo = oType;
+            origen_id = Number(oId);
+            origen_nombre = oRest.join(':');
+            destino_tipo = dType;
+            destino_id = Number(dId);
+            destino_nombre = dRest.join(':');
+
+            if (origen_tipo === destino_tipo && origen_id === destino_id) {
+                showToast('El origen y destino no pueden ser iguales', 'error');
+                return;
+            }
+            if (destino_tipo === 'credit_card') tipo = 'pago_tarjeta';
+            else if (destino_tipo === 'investment') tipo = 'inversion';
+            else if (destino_tipo === 'credit') tipo = 'pago_credito';
+            else if (destino_tipo === 'debtor') tipo = 'prestamo';
+            else if (origen_tipo === 'debtor') tipo = 'abono_deudor';
+            else tipo = 'transferencia';
+        }
+
+        try {
+            await api('/api/kardex', {
+                method: 'POST',
+                body: JSON.stringify({
+                    tipo,
+                    categoria: String(fd.get('categoria') || 'General').trim(),
+                    descripcion: String(fd.get('descripcion') || '').trim(),
+                    origen_tipo,
+                    origen_id,
+                    origen_nombre,
+                    destino_tipo,
+                    destino_id,
+                    destino_nombre,
+                    moneda: fd.get('moneda'),
+                    monto: Number(fd.get('monto')),
+                }),
+            });
+            showToast('Guardado correctamente');
+            renderTab();
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    };
 }
 
 async function renderCuentas(content, actions) {
