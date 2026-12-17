@@ -161,6 +161,14 @@ export function initDatabase(): void {
         db.exec("ALTER TABLE whatsapp_context ADD COLUMN recent_history TEXT DEFAULT '[]'");
     }
 
+    const kardexCols = db.prepare('PRAGMA table_info(kardex_movements)').all() as Array<{ name: string }>;
+    if (!kardexCols.some((c) => c.name === 'moneda_destino')) {
+        db.exec('ALTER TABLE kardex_movements ADD COLUMN moneda_destino TEXT');
+    }
+    if (!kardexCols.some((c) => c.name === 'monto_destino')) {
+        db.exec('ALTER TABLE kardex_movements ADD COLUMN monto_destino REAL');
+    }
+
     const defaultSettings: Array<[string, string]> = [
         ['usd_to_gtq_rate', '7.75'],
         ['cron_tasks_expr', '0 8 * * *'],

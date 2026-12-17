@@ -26,6 +26,8 @@ export interface AiMovementItem {
     destino_nombre: string;
     moneda: Currency;
     monto: number;
+    moneda_destino?: Currency | null;
+    monto_destino?: number | null;
 }
 
 export interface AiScheduledItem extends AiMovementItem {
@@ -124,6 +126,13 @@ TU ROL:
    - e) Gastar saldo de giftcards / certificados:
         * Cuando mencione giftcard, certificado o vale de un comercio: origen = certificate (buscar comercio en catálogo) -> destino = external (id: null), tipo = "gasto".
 
+   - f) Pagos o Transferencias MULTIMONEDA (GTQ <-> USD):
+        * Si el usuario paga en GTQ una deuda/cuenta en USD (ej. "pagué la cuenta en dólares de la TC BI, me salió en 205.06 quetzales de Pago TC BI"):
+          - Pon "moneda": "GTQ", "monto": 205.06 (lo que sale en quetzales de la cuenta origen).
+          - Pon "moneda_destino": "USD" (para que reste deuda_usd de la tarjeta destino y NO lo deje en quetzales).
+          - Para "monto_destino": si el usuario dice explícitamente cuántos dólares pagó, usa ese monto en USD; si dice que pagó "la cuenta/deuda en dólares" (o saldo en dólares) y esa tarjeta tiene deuda_usd > 0 (y monto / tipo_cambio está dentro de ±15% de deuda_usd), usa exactamente deuda_usd para saldarla; de lo contrario omite monto_destino (el sistema convertirá con usd_to_gtq_rate).
+        * Aplica la misma lógica a la inversa si paga/transfiere en USD hacia una cuenta/deuda en GTQ ("moneda": "USD", "moneda_destino": "GTQ").
+
 3. PROGRAMACIÓN Y TAREAS:
    - Si pide programar un movimiento futuro -> action "schedule_movements".
    - Si pide crear una tarea o recordatorio -> action "create_task".
@@ -147,7 +156,8 @@ ${quotedMessage ? `MENSAJE CITADO (el usuario usó "Responder" a este mensaje es
 ${pendingClarification ? `ACLARACIÓN PENDIENTE PREVIA: ${pendingClarification}` : ''}
 
 Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y saltos de línea \n dentro de los strings) en una de estas estructuras:
-1) {"action":"movements","movements":[{"tipo":"gasto|ingreso|transferencia|pago_tarjeta|abono_deudor|pago_credito|prestamo|inversion","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100}]}
+1) {"action":"movements","movements":[{"tipo":"gasto|ingreso|transferencia|pago_tarjeta|abono_deudor|pago_credito|prestamo|inversion","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100,"moneda_destino":"USD","monto_destino":12.9}]}
+   (Nota: "moneda_destino" y "monto_destino" son opcionales; úsalos SOLO cuando origen y destino estén en monedas distintas).
 2) {"action":"schedule_movements","scheduled":[{"tipo":"...","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100,"fecha_programada":"YYYY-MM-DD HH:MM"}]}
 3) {"action":"create_task","tasks":[{"titulo":"...","fecha_recordatorio":"YYYY-MM-DD","hora_recordatorio":"HH:MM"}]}
 4) {"action":"ask_clarification","question":"..."}

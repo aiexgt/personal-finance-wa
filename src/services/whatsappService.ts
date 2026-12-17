@@ -148,10 +148,16 @@ async function handleIncomingText(jid: string, text: string, quotedMessage: stri
                     destino_nombre: mov.destino_nombre,
                     moneda: mov.moneda || 'GTQ',
                     monto: mov.monto,
+                    moneda_destino: mov.moneda_destino || null,
+                    monto_destino: mov.monto_destino || null,
                     fuente: 'whatsapp',
                 });
+                const destAmountLabel =
+                    recorded.moneda_destino && recorded.monto_destino
+                        ? `${recorded.moneda} ${recorded.monto.toFixed(2)} ➡️ ${recorded.moneda_destino} ${recorded.monto_destino.toFixed(2)}`
+                        : `${recorded.moneda} ${recorded.monto.toFixed(2)}`;
                 results.push(
-                    `✅ *#${recorded.id}* [${recorded.categoria}] ${recorded.descripcion}\n   ${recorded.origen_nombre} ➡️ ${recorded.destino_nombre}: *${recorded.moneda} ${recorded.monto.toFixed(2)}*`
+                    `✅ *#${recorded.id}* [${recorded.categoria}] ${recorded.descripcion}\n   ${recorded.origen_nombre} ➡️ ${recorded.destino_nombre}: *${destAmountLabel}*`
                 );
             }
             replyText = results.join('\n\n');

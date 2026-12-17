@@ -98,6 +98,8 @@ export interface KardexMovement {
     destino_nombre: string;
     moneda: Currency;
     monto: number;
+    moneda_destino?: Currency | null;
+    monto_destino?: number | null;
     saldo_origen_anterior: number | null;
     saldo_origen_nuevo: number | null;
     saldo_destino_anterior: number | null;

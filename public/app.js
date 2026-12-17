@@ -437,7 +437,7 @@ async function renderRegistrar(content) {
                         <td>${esc(m.categoria)}</td>
                         <td>${esc(m.descripcion)}</td>
                         <td>${esc(m.origen_nombre)} ➡️ ${esc(m.destino_nombre)}</td>
-                        <td><strong>${esc(m.moneda)} ${Number(m.monto).toFixed(2)}</strong></td>
+                        <td><strong>${m.moneda_destino && m.monto_destino ? `${esc(m.moneda)} ${Number(m.monto).toFixed(2)} ➡️ ${esc(m.moneda_destino)} ${Number(m.monto_destino).toFixed(2)}` : `${esc(m.moneda)} ${Number(m.monto).toFixed(2)}`}</strong></td>
                     </tr>`).join('') || '<tr><td colspan="6">Sin movimientos</td></tr>'}</tbody>
                 </table>
             </div>
@@ -957,7 +957,7 @@ async function renderKardex(content, actions) {
             <td>${esc(m.descripcion)}</td>
             <td>${esc(m.origen_nombre)}${m.saldo_origen_nuevo !== null ? ` <small>(${m.saldo_origen_anterior} → ${m.saldo_origen_nuevo})</small>` : ''}</td>
             <td>${esc(m.destino_nombre)}${m.saldo_destino_nuevo !== null ? ` <small>(${m.saldo_destino_anterior} → ${m.saldo_destino_nuevo})</small>` : ''}</td>
-            <td><strong>${esc(m.moneda)} ${Number(m.monto).toFixed(2)}</strong></td>
+            <td><strong>${m.moneda_destino && m.monto_destino ? `${esc(m.moneda)} ${Number(m.monto).toFixed(2)} ➡️ ${esc(m.moneda_destino)} ${Number(m.monto_destino).toFixed(2)}` : `${esc(m.moneda)} ${Number(m.monto).toFixed(2)}`}</strong></td>
             <td><span class="badge">${esc(m.fuente)}</span></td>
             <td class="actions-cell">
                 <button class="btn btn-danger btn-sm" data-del="${m.id}">Eliminar</button>

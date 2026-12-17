@@ -1,5 +1,6 @@
 import { db } from '../db/database';
 import { Currency, EntityType, KardexMovement } from '../types/finance';
+import { getAllSettings } from './settingsService';
 
 export interface MovementInput {
     tipo: string;
@@ -13,6 +14,8 @@ export interface MovementInput {
     destino_nombre: string;
     moneda: Currency;
     monto: number;
+    moneda_destino?: Currency | null;
+    monto_destino?: number | null;
     fuente: 'whatsapp' | 'admin' | 'cron' | 'programado';
 }
 
@@ -159,9 +162,20 @@ export function executeMovement(input: MovementInput): KardexMovement {
         throw new Error('El monto debe ser mayor a 0');
     }
 
+    const destCurrency: Currency = input.moneda_destino || input.moneda;
+    let destMonto = monto;
+    if (input.monto_destino !== undefined && input.monto_destino !== null && Number(input.monto_destino) > 0) {
+        destMonto = round2(Math.abs(Number(input.monto_destino)));
+    } else if (destCurrency !== input.moneda) {
+        const rate = getAllSettings().usd_to_gtq_rate;
+        destMonto = destCurrency === 'USD' ? round2(monto / rate) : round2(monto * rate);
+    }
+
+    const isCrossCurrency = destCurrency !== input.moneda || destMonto !== monto;
+
     const tx = db.transaction(() => {
         const origenRes = applyDeltaToEntity(input.origen_tipo, input.origen_id, input.moneda, -monto, false);
-        const destinoRes = applyDeltaToEntity(input.destino_tipo, input.destino_id, input.moneda, +monto, true);
+        const destinoRes = applyDeltaToEntity(input.destino_tipo, input.destino_id, destCurrency, +destMonto, true);
 
         const origenNombre = origenRes.resolvedName || input.origen_nombre || 'Externo';
         const destinoNombre = destinoRes.resolvedName || input.destino_nombre || 'Externo';
@@ -171,11 +185,11 @@ export function executeMovement(input: MovementInput): KardexMovement {
                 tipo, categoria, descripcion,
                 origen_tipo, origen_id, origen_nombre,
                 destino_tipo, destino_id, destino_nombre,
-                moneda, monto,
+                moneda, monto, moneda_destino, monto_destino,
                 saldo_origen_anterior, saldo_origen_nuevo,
                 saldo_destino_anterior, saldo_destino_nuevo,
                 fuente
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         const info = stmt.run(
@@ -190,6 +204,8 @@ export function executeMovement(input: MovementInput): KardexMovement {
             destinoNombre,
             input.moneda,
             monto,
+            isCrossCurrency ? destCurrency : null,
+            isCrossCurrency ? destMonto : null,
             origenRes.before,
             origenRes.after,
             destinoRes.before,
@@ -300,6 +316,8 @@ export function deleteKardexMovement(id: number): void {
         }
 
         // Revert destination (money had entered destination, so remove it)
+        const destCurrency: Currency = mov.moneda_destino || mov.moneda;
+        const destMonto = mov.monto_destino ?? mov.monto;
         if (mov.destino_tipo !== 'external' && mov.destino_id !== null) {
             try {
                 if (mov.destino_tipo === 'debtor') {
@@ -307,7 +325,7 @@ export function deleteKardexMovement(id: number): void {
                         | { prestado: number; abonado: number }
                         | undefined;
                     if (d) {
-                        const prestado = round2(Math.max(0, d.prestado - mov.monto));
+                        const prestado = round2(Math.max(0, d.prestado - destMonto));
                         const porCobrar = round2(Math.max(0, prestado - d.abonado));
                         db.prepare('UPDATE debtors SET prestado = ?, por_cobrar = ?, updated_at = ? WHERE id = ?')
                             .run(prestado, porCobrar, now, mov.destino_id);
@@ -318,12 +336,12 @@ export function deleteKardexMovement(id: number): void {
                         | undefined;
                     if (c) {
                         const cuotasPagadas = Math.max(0, c.cuotas_pagadas - 1);
-                        const pendiente = round2(c.pendiente + mov.monto);
+                        const pendiente = round2(c.pendiente + destMonto);
                         db.prepare('UPDATE credits_visacuotas SET cuotas_pagadas = ?, pendiente = ?, updated_at = ? WHERE id = ?')
                             .run(cuotasPagadas, pendiente, now, mov.destino_id);
                     }
                 } else {
-                    applyDeltaToEntity(mov.destino_tipo, mov.destino_id, mov.moneda, -mov.monto, false);
+                    applyDeltaToEntity(mov.destino_tipo, mov.destino_id, destCurrency, -destMonto, false);
                 }
             } catch {
                 // Ignore if entity no longer exists
