@@ -11,9 +11,20 @@ import QRCode from 'qrcode';
 import { env } from '../config/env';
 import { db } from '../db/database';
 import { tryHandleFixedCommand } from './whatsappCommands';
-import { ChatTurn, interpretWithGemini } from './geminiService';
+import { ChatTurn, CreatableEntityType, interpretWithGemini } from './geminiService';
 import { executeMovement } from './kardexService';
-import { createScheduledMovement, createTask } from './financeService';
+import {
+    cleanPaidDebts,
+    createCertificate,
+    createCheckingAccount,
+    createCredit,
+    createCreditCard,
+    createDebtor,
+    createFixedAsset,
+    createInvestment,
+    createScheduledMovement,
+    createTask,
+} from './financeService';
 
 type ConnectionState = 'disconnected' | 'connecting' | 'qr' | 'connected';
 
@@ -97,7 +108,87 @@ function appendRecentHistory(jid: string, userText: string, assistantText: strin
     `).run(jid, JSON.stringify(next));
 }
 
+interface PendingCreateAction {
+    entity_type: CreatableEntityType;
+    summary: string;
+    data: Record<string, unknown>;
+}
+
+function getPendingAction(jid: string): PendingCreateAction | null {
+    const row = db.prepare('SELECT pending_action FROM whatsapp_context WHERE jid = ?').get(jid) as
+        | { pending_action: string | null }
+        | undefined;
+    if (!row?.pending_action) return null;
+    try {
+        return JSON.parse(row.pending_action) as PendingCreateAction;
+    } catch {
+        return null;
+    }
+}
+
+function setPendingAction(jid: string, action: PendingCreateAction | null): void {
+    db.prepare(`
+        INSERT INTO whatsapp_context (jid, pending_action, updated_at)
+        VALUES (?, ?, datetime('now', 'localtime'))
+        ON CONFLICT(jid) DO UPDATE SET pending_action = excluded.pending_action, updated_at = excluded.updated_at
+    `).run(jid, action ? JSON.stringify(action) : null);
+}
+
+function executePendingCreate(action: PendingCreateAction): string {
+    const d = action.data;
+    switch (action.entity_type) {
+        case 'checking_account': {
+            const created = createCheckingAccount(d);
+            return `✅ Cuenta corriente creada: *${created.cuenta}* (Q${created.saldo_gtq.toFixed(2)} | $${created.saldo_usd.toFixed(2)})`;
+        }
+        case 'credit_card': {
+            const created = createCreditCard(d);
+            return `✅ Tarjeta creada: *${created.tarjeta}* (${created.banco || '-'})`;
+        }
+        case 'investment': {
+            const created = createInvestment(d);
+            return `✅ Inversión creada: *${created.descripcion}* (Q${created.capital_gtq.toFixed(2)} | $${created.capital_usd.toFixed(2)})`;
+        }
+        case 'fixed_asset': {
+            const created = createFixedAsset(d);
+            return `✅ Activo fijo creado: *${created.bien_descripcion}* (Q${created.valor_actual_gtq.toFixed(2)})`;
+        }
+        case 'certificate': {
+            const created = createCertificate(d);
+            return `✅ Certificado/Giftcard creado: *${created.comercio}* (Q${created.saldo_actual_gtq.toFixed(2)})`;
+        }
+        case 'debtor': {
+            const created = createDebtor(d);
+            return `✅ Deudor creado: *${created.persona}* (Por cobrar Q${created.por_cobrar.toFixed(2)})`;
+        }
+        case 'credit': {
+            const created = createCredit(d);
+            return `✅ Crédito/Visacuota creado: *${created.descripcion}* (Pendiente Q${created.pendiente.toFixed(2)})`;
+        }
+    }
+}
+
 async function handleIncomingText(jid: string, text: string, quotedMessage: string | null): Promise<string> {
+    // 0. Pending confirmation for creating a new entity
+    const pendingAction = getPendingAction(jid);
+    if (pendingAction) {
+        const lower = text.trim().toLowerCase();
+        if (['si', 'sí', 'confirmar', '/confirmar', 'ok', 'dale', 'va'].includes(lower)) {
+            const result = executePendingCreate(pendingAction);
+            setPendingAction(jid, null);
+            appendRecentHistory(jid, text, result);
+            return result;
+        }
+        if (['no', 'cancelar', '/cancelar'].includes(lower)) {
+            setPendingAction(jid, null);
+            const msg = '❌ Creación cancelada.';
+            appendRecentHistory(jid, text, msg);
+            return msg;
+        }
+        // User sent a new unrelated message/correction: clear old pending action and continue
+        setPendingAction(jid, null);
+    }
+
     // 1. Fixed commands never go through AI
     const fixedReply = tryHandleFixedCommand(text);
     if (fixedReply !== null) {
@@ -201,6 +292,31 @@ async function handleIncomingText(jid: string, text: string, quotedMessage: stri
             }
             replyText = results.join('\n\n');
         }
+    } else if (decision.action === 'clean_paid_debts') {
+        const cleaned = cleanPaidDebts();
+        if (!cleaned.length) {
+            replyText = '🤝 No hay deudores con abonos para limpiar.';
+        } else {
+            replyText = [
+                `🧹 *Deudas limpiadas (${cleaned.length}):*`,
+                ...cleaned.map(
+                    (c) =>
+                        `• *${c.persona}*: Prestado Q${c.prestado_antes.toFixed(2)} → Q${c.prestado_nuevo.toFixed(2)} | Abonado → Q0.00 | Por cobrar: *Q${c.por_cobrar.toFixed(2)}*`
+                ),
+            ].join('\n');
+        }
+    } else if (decision.action === 'propose_create') {
+        setPendingAction(jid, {
+            entity_type: decision.entity_type,
+            summary: decision.summary,
+            data: decision.data,
+        });
+        replyText = [
+            '📝 *Confirmación requerida para crear registro:*',
+            decision.summary,
+            '',
+            'Responde *sí* / *confirmar* para guardarlo o *no* / *cancelar* para descartarlo.',
+        ].join('\n');
     } else {
         replyText = decision.message || 'Listo.';
     }

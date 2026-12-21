@@ -40,10 +40,21 @@ export interface AiTaskItem {
     hora_recordatorio?: string | null;
 }
 
+export type CreatableEntityType =
+    | 'checking_account'
+    | 'credit_card'
+    | 'investment'
+    | 'fixed_asset'
+    | 'certificate'
+    | 'debtor'
+    | 'credit';
+
 export type AiDecision =
     | { action: 'movements'; movements: AiMovementItem[] }
     | { action: 'schedule_movements'; scheduled: AiScheduledItem[] }
     | { action: 'create_task'; tasks: AiTaskItem[] }
+    | { action: 'clean_paid_debts' }
+    | { action: 'propose_create'; entity_type: CreatableEntityType; summary: string; data: Record<string, unknown> }
     | { action: 'ask_clarification'; question: string }
     | { action: 'reply'; message: string };
 
@@ -133,9 +144,18 @@ TU ROL:
           - Para "monto_destino": si el usuario dice explícitamente cuántos dólares pagó, usa ese monto en USD; si dice que pagó "la cuenta/deuda en dólares" (o saldo en dólares) y esa tarjeta tiene deuda_usd > 0 (y monto / tipo_cambio está dentro de ±15% de deuda_usd), usa exactamente deuda_usd para saldarla; de lo contrario omite monto_destino (el sistema convertirá con usd_to_gtq_rate).
         * Aplica la misma lógica a la inversa si paga/transfiere en USD hacia una cuenta/deuda en GTQ ("moneda": "USD", "moneda_destino": "GTQ").
 
-3. PROGRAMACIÓN Y TAREAS:
+3. PROGRAMACIÓN, TAREAS, LIMPIEZA DE DEUDAS Y CREACIÓN DE CUENTAS:
    - Si pide programar un movimiento futuro -> action "schedule_movements".
    - Si pide crear una tarea o recordatorio -> action "create_task".
+   - Si pide limpiar deudas ya pagadas / resetear abonos de deudores -> action "clean_paid_debts".
+   - Si pide CREAR una nueva cuenta, tarjeta, inversión, activo fijo, certificado/giftcard, deudor o crédito/visacuota -> SIEMPRE devuelve action "propose_create" (el sistema pedirá confirmación al usuario antes de guardarlo). Campos esperados en "data" según "entity_type":
+     * checking_account: { cuenta, categorias, institucion, saldo_gtq, saldo_usd, is_default }
+     * credit_card: { tarjeta, banco, a_favor_gtq, deuda_gtq, a_favor_usd, deuda_usd, fecha_corte, is_default }
+     * investment: { descripcion, institucion, tasa, capital_gtq, capital_usd }
+     * fixed_asset: { bien_descripcion, categoria, adquisicion_gtq, valor_actual_gtq }
+     * certificate: { comercio, vencimiento, inicial_gtq, saldo_actual_gtq }
+     * debtor: { persona, prestado, abonado, por_cobrar }
+     * credit: { descripcion, responsable, cuotas_pagadas, total_cuotas, valor_cuota, total_deuda, extra_o_cuadre, pendiente }
 
 4. DEFAULTS Y REGISTRO DIRECTO (NO PREGUNTAR POR ORIGEN/DESTINO):
    - NO recalcules ni modifiques saldos por tu cuenta; solo obedece lo pedido.
@@ -160,8 +180,10 @@ Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y sa
    (Nota: "moneda_destino" y "monto_destino" son opcionales; úsalos SOLO cuando origen y destino estén en monedas distintas).
 2) {"action":"schedule_movements","scheduled":[{"tipo":"...","categoria":"...","descripcion":"...","origen_tipo":"...","origen_id":1,"origen_nombre":"...","destino_tipo":"...","destino_id":null,"destino_nombre":"...","moneda":"GTQ","monto":100,"fecha_programada":"YYYY-MM-DD HH:MM"}]}
 3) {"action":"create_task","tasks":[{"titulo":"...","fecha_recordatorio":"YYYY-MM-DD","hora_recordatorio":"HH:MM"}]}
-4) {"action":"ask_clarification","question":"..."}
-5) {"action":"reply","message":"..."}`;
+4) {"action":"clean_paid_debts"}
+5) {"action":"propose_create","entity_type":"checking_account|credit_card|investment|fixed_asset|certificate|debtor|credit","summary":"Resumen legible de lo que se va a crear","data":{...}}
+6) {"action":"ask_clarification","question":"..."}
+7) {"action":"reply","message":"..."}`;
 
     const contents = [
         ...recentHistory.slice(-4).map((turn) => ({

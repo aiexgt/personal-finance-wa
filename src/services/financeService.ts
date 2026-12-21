@@ -554,6 +554,29 @@ export function deleteDebtor(id: number): void {
     db.prepare('DELETE FROM debtors WHERE id = ?').run(id);
 }
 
+export function cleanPaidDebts(): Array<{ persona: string; prestado_antes: number; abonado_antes: number; prestado_nuevo: number; por_cobrar: number }> {
+    const tx = db.transaction(() => {
+        const rows = db.prepare('SELECT * FROM debtors WHERE abonado > 0').all() as Debtor[];
+        const updated: Array<{ persona: string; prestado_antes: number; abonado_antes: number; prestado_nuevo: number; por_cobrar: number }> = [];
+        const stmt = db.prepare('UPDATE debtors SET prestado = ?, abonado = 0, updated_at = ? WHERE id = ?');
+        const now = nowStr();
+
+        for (const row of rows) {
+            const nuevoPrestado = num(Math.max(0, row.prestado - row.abonado));
+            stmt.run(nuevoPrestado, now, row.id);
+            updated.push({
+                persona: row.persona,
+                prestado_antes: row.prestado,
+                abonado_antes: row.abonado,
+                prestado_nuevo: nuevoPrestado,
+                por_cobrar: row.por_cobrar,
+            });
+        }
+        return updated;
+    });
+    return tx();
+}
+
 // ==========================================
 // 7. CREDITS & VISACUOTAS
 // ==========================================

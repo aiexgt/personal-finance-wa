@@ -14,6 +14,7 @@ import {
     listTasks,
     updateCheckingAccount,
     updateCreditCard,
+    cleanPaidDebts,
 } from './financeService';
 import { listKardex } from './kardexService';
 import { ScheduledMovement } from '../types/finance';
@@ -48,6 +49,7 @@ export function tryHandleFixedCommand(text: string): string | null {
             '• `/cancelar <id>` — Cancelar movimiento programado',
             '• `/default cuenta <nombre>` — Marcar cuenta default',
             '• `/default tarjeta <nombre>` — Marcar tarjeta default',
+            '• `/limpiar-deudas` — Limpiar deudas ya pagadas (resta abonado a prestado)',
             '',
             '💬 *Con IA (lenguaje natural):*',
             '• _"Gasté 150 en supermercado con BI"_',
@@ -262,6 +264,24 @@ export function tryHandleFixedCommand(text: string): string | null {
             updateCreditCard(found.id, { is_default: 1 });
             return `⭐ Tarjeta por defecto actualizada a: *${found.tarjeta}*`;
         }
+    }
+
+    if (
+        lower === '/limpiar-deudas' ||
+        lower === 'limpia deudas ya pagadas' ||
+        lower === 'limpiar deudas ya pagadas'
+    ) {
+        const cleaned = cleanPaidDebts();
+        if (!cleaned.length) {
+            return '🤝 No hay deudores con abonos para limpiar.';
+        }
+        return [
+            `🧹 *Deudas limpiadas (${cleaned.length}):*`,
+            ...cleaned.map(
+                (c) =>
+                    `• *${c.persona}*: Prestado ${q(c.prestado_antes)} → ${q(c.prestado_nuevo)} | Abonado → Q0.00 | Por cobrar: *${q(c.por_cobrar)}*`
+            ),
+        ].join('\n');
     }
 
     return null;

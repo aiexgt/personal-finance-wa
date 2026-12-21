@@ -151,6 +151,7 @@ export function initDatabase(): void {
             jid TEXT PRIMARY KEY,
             pending_clarification TEXT,
             recent_history TEXT DEFAULT '[]',
+            pending_action TEXT,
             updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         );
     `);
@@ -159,6 +160,9 @@ export function initDatabase(): void {
     const cols = db.prepare('PRAGMA table_info(whatsapp_context)').all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === 'recent_history')) {
         db.exec("ALTER TABLE whatsapp_context ADD COLUMN recent_history TEXT DEFAULT '[]'");
+    }
+    if (!cols.some((c) => c.name === 'pending_action')) {
+        db.exec('ALTER TABLE whatsapp_context ADD COLUMN pending_action TEXT');
     }
 
     const kardexCols = db.prepare('PRAGMA table_info(kardex_movements)').all() as Array<{ name: string }>;
