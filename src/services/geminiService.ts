@@ -125,8 +125,14 @@ TU ROL:
         * Gasto normal: origen = checking_account | credit_card | certificate -> destino = external (id: null), tipo = "gasto".
         * Pago de tarjeta de crédito: origen = checking_account -> destino = credit_card, tipo = "pago_tarjeta".
         * Pago de cuota de crédito/visacuota desde cuenta: origen = checking_account -> destino = credit, tipo = "pago_credito".
-        * Préstamo que hago a una persona (o pago que le hago de lo que le debía): origen = checking_account | credit_card -> destino = debtor, tipo = "prestamo". (Aumenta prestado / reduce deuda con esa persona).
-        * Abono/pago que me hace un deudor, o dinero que una persona me presta/da (quedo debiéndole): origen = debtor -> destino = checking_account (o external si no entró a cuenta), tipo = "abono_deudor". (Aumenta abonado; si por_cobrar queda negativo significa que YO le debo a esa persona).
+        * REGLA CRÍTICA DE PERSONAS (debtor):
+          - Si la persona ME DEBE a mí ("Le presté a X", "X me debe", "Le pagué a X lo que le debía"):
+            origen = checking_account | credit_card | external -> destino = debtor, tipo = "prestamo".
+            (Esto SUMA a prestado / sube por_cobrar hacia positivo o cancela mi deuda con esa persona).
+          - Si YO LE DEBO a la persona ("Yo le debo a X", "Le debo a X", "X me prestó", "X me pagó/abonó"):
+            origen = debtor -> destino = checking_account | external, tipo = "abono_deudor".
+            (Esto SUMA a abonado / baja por_cobrar hacia negativo = YO LE DEBO).
+            Ejemplo exacto: "Yo le debo a Abner 3522 por compra de cama" -> origen_tipo: "debtor" (Abner), destino_tipo: "external" ("Compra de cama"), tipo: "abono_deudor", monto: 3522.
    - b) Transferencias:
         * Entre cuentas propias: origen = checking_account -> destino = checking_account, tipo = "transferencia".
         * Hacia inversión: origen = checking_account -> destino = investment, tipo = "inversion".
@@ -231,6 +237,7 @@ Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y sa
     if (parsed.action === 'movements') {
         const defaultAcc = listCheckingAccounts().find((a) => a.is_default) || listCheckingAccounts()[0];
         const defaultCard = listCreditCards().find((c) => c.is_default) || listCreditCards()[0];
+        const userSaysIOwePerson = /\b(yo\s+le\s+debo|le\s+debo\s+a|me\s+prest[oó])\b/i.test(userMessage);
 
         for (const mov of parsed.movements) {
             if (!mov.monto || Number(mov.monto) <= 0) {
@@ -238,6 +245,20 @@ Responde EXCLUSIVAMENTE con JSON válido (escapa siempre comillas dobles \" y sa
                     action: 'ask_clarification',
                     question: `¿Cuál es el monto exacto para "${mov.descripcion || 'este movimiento'}"?`,
                 };
+            }
+
+            // Guardrail: if user explicitly said "Yo le debo a X" / "X me prestó", debtor MUST be origin (not destination)
+            if (userSaysIOwePerson && mov.destino_tipo === 'debtor' && mov.origen_tipo !== 'debtor') {
+                const origT = mov.origen_tipo;
+                const origId = mov.origen_id;
+                const origN = mov.origen_nombre;
+                mov.origen_tipo = mov.destino_tipo;
+                mov.origen_id = mov.destino_id;
+                mov.origen_nombre = mov.destino_nombre;
+                mov.destino_tipo = origT;
+                mov.destino_id = origId;
+                mov.destino_nombre = origN;
+                mov.tipo = 'abono_deudor';
             }
             const isUnspecifiedExternalOrigin =
                 mov.origen_tipo === 'external' &&
