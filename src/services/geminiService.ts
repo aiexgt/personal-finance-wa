@@ -125,8 +125,8 @@ TU ROL:
         * Gasto normal: origen = checking_account | credit_card | certificate -> destino = external (id: null), tipo = "gasto".
         * Pago de tarjeta de crédito: origen = checking_account -> destino = credit_card, tipo = "pago_tarjeta".
         * Pago de cuota de crédito/visacuota desde cuenta: origen = checking_account -> destino = credit, tipo = "pago_credito".
-        * Préstamo que hago a un deudor: origen = checking_account | credit_card -> destino = debtor, tipo = "prestamo".
-        * Abono/pago que me hace un deudor: origen = debtor -> destino = checking_account, tipo = "abono_deudor".
+        * Préstamo que hago a una persona (o pago que le hago de lo que le debía): origen = checking_account | credit_card -> destino = debtor, tipo = "prestamo". (Aumenta prestado / reduce deuda con esa persona).
+        * Abono/pago que me hace un deudor, o dinero que una persona me presta/da (quedo debiéndole): origen = debtor -> destino = checking_account (o external si no entró a cuenta), tipo = "abono_deudor". (Aumenta abonado; si por_cobrar queda negativo significa que YO le debo a esa persona).
    - b) Transferencias:
         * Entre cuentas propias: origen = checking_account -> destino = checking_account, tipo = "transferencia".
         * Hacia inversión: origen = checking_account -> destino = investment, tipo = "inversion".

@@ -33,13 +33,15 @@ export function getFinancialSummary(): FinancialSummary {
     const inversionesGtq = round2(investments.reduce((acc, i) => acc + i.capital_gtq + i.capital_usd * rate, 0));
     const activosFijosGtq = round2(assets.reduce((acc, a) => acc + a.valor_actual_gtq, 0));
     const certificadosGtq = round2(certs.reduce((acc, c) => acc + c.saldo_actual_gtq, 0));
-    const deudoresGtq = round2(debtors.reduce((acc, d) => acc + d.por_cobrar, 0));
+    const deudoresPorCobrarGtq = round2(debtors.reduce((acc, d) => acc + (d.por_cobrar > 0 ? d.por_cobrar : 0), 0));
+    const deudoresPorPagarGtq = round2(debtors.reduce((acc, d) => acc + (d.por_cobrar < 0 ? Math.abs(d.por_cobrar) : 0), 0));
+    const deudoresNetoGtq = round2(deudoresPorCobrarGtq - deudoresPorPagarGtq);
     const creditosPendienteGtq = round2(credits.reduce((acc, c) => acc + c.pendiente, 0));
 
     const activosTotales = round2(
-        cuentasGtq + tarjetasAFavorGtq + inversionesGtq + activosFijosGtq + certificadosGtq + deudoresGtq
+        cuentasGtq + tarjetasAFavorGtq + inversionesGtq + activosFijosGtq + certificadosGtq + deudoresPorCobrarGtq
     );
-    const pasivosTotales = round2(tarjetasDeudaGtq + creditosPendienteGtq);
+    const pasivosTotales = round2(tarjetasDeudaGtq + creditosPendienteGtq + deudoresPorPagarGtq);
     const patrimonioNeto = round2(activosTotales - pasivosTotales);
     const liquidezInmediata = round2(cuentasGtq + tarjetasAFavorGtq + certificadosGtq);
     const endeudamientoPct = activosTotales > 0 ? round2((pasivosTotales / activosTotales) * 100) : 0;
@@ -78,7 +80,7 @@ export function getFinancialSummary(): FinancialSummary {
             .filter((a) => /pago\s*tc/i.test(a.cuenta) || /pago\s*tc/i.test(a.categorias))
             .reduce((acc, a) => acc + a.saldo_gtq + a.saldo_usd * rate, 0)
     );
-    const montoTransferirPagoTc = round2(tarjetasDeudaGtq - deudoresGtq - cuentaPagoTcGtq);
+    const montoTransferirPagoTc = round2(tarjetasDeudaGtq - deudoresNetoGtq - cuentaPagoTcGtq);
 
     return {
         usd_to_gtq_rate: rate,
@@ -97,7 +99,8 @@ export function getFinancialSummary(): FinancialSummary {
             inversiones_gtq: inversionesGtq,
             activos_fijos_gtq: activosFijosGtq,
             certificados_gtq: certificadosGtq,
-            deudores_por_cobrar_gtq: deudoresGtq,
+            deudores_por_cobrar_gtq: deudoresPorCobrarGtq,
+            deudores_por_pagar_gtq: deudoresPorPagarGtq,
             tarjetas_deuda_gtq: tarjetasDeudaGtq,
             creditos_pendiente_gtq: creditosPendienteGtq,
             cuenta_pago_tc_gtq: cuentaPagoTcGtq,

@@ -153,6 +153,7 @@ export interface FinancialSummary {
         activos_fijos_gtq: number;
         certificados_gtq: number;
         deudores_por_cobrar_gtq: number;
+        deudores_por_pagar_gtq: number;
         tarjetas_deuda_gtq: number;
         creditos_pendiente_gtq: number;
         cuenta_pago_tc_gtq: number;

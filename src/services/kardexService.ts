@@ -120,13 +120,13 @@ function applyDeltaToEntity(
             let prestado = row.prestado;
             let abonado = row.abonado;
             if (isIncomingToTarget && delta > 0) {
-                // Lending more money to debtor
+                // Lending money to person or paying back what I owe them
                 prestado = round2(prestado + delta);
             } else if (!isIncomingToTarget && delta < 0) {
-                // Debtor pays back
+                // Person pays back or lends me money
                 abonado = round2(abonado + Math.abs(delta));
             }
-            const after = round2(Math.max(0, prestado - abonado));
+            const after = round2(prestado - abonado);
             db.prepare('UPDATE debtors SET prestado = ?, abonado = ?, por_cobrar = ?, updated_at = ? WHERE id = ?')
                 .run(prestado, abonado, after, now, entityId);
             return { before, after, resolvedName: row.persona };
@@ -302,8 +302,8 @@ export function deleteKardexMovement(id: number): void {
                         | { prestado: number; abonado: number }
                         | undefined;
                     if (d) {
-                        const abonado = round2(Math.max(0, d.abonado - mov.monto));
-                        const porCobrar = round2(Math.max(0, d.prestado - abonado));
+                        const abonado = round2(d.abonado - mov.monto);
+                        const porCobrar = round2(d.prestado - abonado);
                         db.prepare('UPDATE debtors SET abonado = ?, por_cobrar = ?, updated_at = ? WHERE id = ?')
                             .run(abonado, porCobrar, now, mov.origen_id);
                     }
@@ -325,8 +325,8 @@ export function deleteKardexMovement(id: number): void {
                         | { prestado: number; abonado: number }
                         | undefined;
                     if (d) {
-                        const prestado = round2(Math.max(0, d.prestado - destMonto));
-                        const porCobrar = round2(Math.max(0, prestado - d.abonado));
+                        const prestado = round2(d.prestado - destMonto);
+                        const porCobrar = round2(prestado - d.abonado);
                         db.prepare('UPDATE debtors SET prestado = ?, por_cobrar = ?, updated_at = ? WHERE id = ?')
                             .run(prestado, porCobrar, now, mov.destino_id);
                     }

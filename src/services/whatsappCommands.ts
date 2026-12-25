@@ -136,8 +136,14 @@ export function tryHandleFixedCommand(text: string): string | null {
         const rows = listDebtors();
         if (!rows.length) return '🤝 No hay deudores registrados.';
         return [
-            '🤝 *DEUDORES*',
-            ...rows.map((r) => `• *${r.persona}*: Por cobrar ${q(r.por_cobrar)} (Prestado ${q(r.prestado)} | Abonado ${q(r.abonado)})`),
+            '🤝 *PERSONAS (POR COBRAR / POR PAGAR)*',
+            ...rows.map((r) => {
+                const status =
+                    r.por_cobrar < 0
+                        ? `🔴 Le debo ${q(Math.abs(r.por_cobrar))}`
+                        : `🟢 Por cobrar ${q(r.por_cobrar)}`;
+                return `• *${r.persona}*: ${status} (Prestado ${q(r.prestado)} | Abonado ${q(r.abonado)})`;
+            }),
         ].join('\n');
     }
 

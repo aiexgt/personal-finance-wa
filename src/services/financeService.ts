@@ -497,7 +497,7 @@ export function createDebtor(data: Partial<Debtor>): Debtor {
     const tx = db.transaction(() => {
         const prestado = num(data.prestado);
         const abonado = num(data.abonado);
-        const porCobrar = data.por_cobrar !== undefined ? num(data.por_cobrar) : num(Math.max(0, prestado - abonado));
+        const porCobrar = data.por_cobrar !== undefined ? num(data.por_cobrar) : num(prestado - abonado);
         const info = db.prepare(`
             INSERT INTO debtors (persona, prestado, abonado, por_cobrar, updated_at)
             VALUES (?, ?, ?, ?, ?)
@@ -528,7 +528,7 @@ export function updateDebtor(id: number, data: Partial<Debtor>): Debtor {
         const nextAbo = data.abonado !== undefined ? num(data.abonado) : existing.abonado;
         const nextPor = data.por_cobrar !== undefined
             ? num(data.por_cobrar)
-            : num(Math.max(0, nextPre - nextAbo));
+            : num(nextPre - nextAbo);
 
         db.prepare(`
             UPDATE debtors SET persona = ?, prestado = ?, abonado = ?, por_cobrar = ?, updated_at = ?
@@ -562,7 +562,7 @@ export function cleanPaidDebts(): Array<{ persona: string; prestado_antes: numbe
         const now = nowStr();
 
         for (const row of rows) {
-            const nuevoPrestado = num(Math.max(0, row.prestado - row.abonado));
+            const nuevoPrestado = num(row.prestado - row.abonado);
             stmt.run(nuevoPrestado, now, row.id);
             updated.push({
                 persona: row.persona,

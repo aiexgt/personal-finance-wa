@@ -280,7 +280,8 @@ async function renderResumen(content, actions) {
                         <tr><td>Inversiones y Plazos Fijos</td><td><span class="badge badge-success">Activo</span></td><td>${fmtQ(s.desglose.inversiones_gtq)}</td></tr>
                         <tr><td>Activos Fijos</td><td><span class="badge badge-success">Activo</span></td><td>${fmtQ(s.desglose.activos_fijos_gtq)}</td></tr>
                         <tr><td>Certificados y Giftcards</td><td><span class="badge badge-success">Activo</span></td><td>${fmtQ(s.desglose.certificados_gtq)}</td></tr>
-                        <tr><td>Deudores por Cobrar</td><td><span class="badge badge-success">Activo</span></td><td>${fmtQ(s.desglose.deudores_por_cobrar_gtq)}</td></tr>
+                        <tr><td>Deudores por Cobrar (Me deben)</td><td><span class="badge badge-success">Activo</span></td><td>${fmtQ(s.desglose.deudores_por_cobrar_gtq)}</td></tr>
+                        <tr><td>Personas por Pagar (Les debo)</td><td><span class="badge badge-danger">Pasivo</span></td><td>${fmtQ(s.desglose.deudores_por_pagar_gtq)}</td></tr>
                         <tr><td>Tarjetas de Crédito (Deuda)</td><td><span class="badge badge-danger">Pasivo</span></td><td>${fmtQ(s.desglose.tarjetas_deuda_gtq)}</td></tr>
                         <tr><td>Créditos y Visacuotas (Pendiente)</td><td><span class="badge badge-danger">Pasivo</span></td><td>${fmtQ(s.desglose.creditos_pendiente_gtq)}</td></tr>
                     </tbody>
@@ -816,27 +817,33 @@ async function renderDeudores(content, actions) {
     actions.innerHTML = `<button class="btn btn-primary" id="add-btn">+ Nuevo Deudor</button>`;
     document.getElementById('add-btn').onclick = () => openDeudorModal();
 
-    const totPres = rows.reduce((a, r) => a + Number(r.prestado || 0), 0);
-    const totAbon = rows.reduce((a, r) => a + Number(r.abonado || 0), 0);
-    const totCob = rows.reduce((a, r) => a + Number(r.por_cobrar || 0), 0);
+    const totCob = rows.reduce((a, r) => a + (Number(r.por_cobrar) > 0 ? Number(r.por_cobrar) : 0), 0);
+    const totPag = rows.reduce((a, r) => a + (Number(r.por_cobrar) < 0 ? Math.abs(Number(r.por_cobrar)) : 0), 0);
+    const neto = totCob - totPag;
 
     content.innerHTML = renderMiniSummary([
-        { label: 'Deudores', value: rows.length },
-        { label: 'Total Prestado', value: fmtQ(totPres) },
-        { label: 'Total Abonado', value: fmtQ(totAbon), cls: 'text-success' },
-        { label: 'Por Cobrar Total', value: fmtQ(totCob), cls: 'text-success' },
+        { label: 'Personas', value: rows.length },
+        { label: 'Por Cobrar (Me deben)', value: fmtQ(totCob), cls: 'text-success' },
+        { label: 'Por Pagar (Les debo)', value: fmtQ(totPag), cls: totPag > 0 ? 'text-danger' : '' },
+        { label: 'Saldo Neto', value: fmtQ(neto), cls: neto >= 0 ? 'text-success' : 'text-danger' },
     ]) + `<div class="panel"><div class="table-wrap"><table>
-        <thead><tr><th>Persona</th><th>Prestado</th><th>Abonado</th><th>Por Cobrar</th><th>Acciones</th></tr></thead>
-        <tbody>${rows.map((r) => `<tr>
+        <thead><tr><th>Persona</th><th>Prestado</th><th>Abonado</th><th>Balance (Me debe / Le debo)</th><th>Acciones</th></tr></thead>
+        <tbody>${rows.map((r) => {
+            const bal = Number(r.por_cobrar || 0);
+            const badge = bal < 0
+                ? `<span class="badge badge-danger">Le debo ${fmtQ(Math.abs(bal))}</span>`
+                : `<span class="badge badge-success">Me debe ${fmtQ(bal)}</span>`;
+            return `<tr>
             <td><strong>${esc(r.persona)}</strong></td>
             <td>${fmtQ(r.prestado)}</td>
             <td>${fmtQ(r.abonado)}</td>
-            <td><strong>${fmtQ(r.por_cobrar)}</strong></td>
+            <td>${badge}</td>
             <td class="actions-cell">
                 <button class="btn btn-ghost btn-sm" data-edit="${r.id}">Editar</button>
                 <button class="btn btn-danger btn-sm" data-del="${r.id}">Eliminar</button>
             </td>
-        </tr>`).join('') || '<tr><td colspan="5">Sin registros</td></tr>'}</tbody>
+        </tr>`;
+        }).join('') || '<tr><td colspan="5">Sin registros</td></tr>'}</tbody>
     </table></div></div>`;
 
     content.querySelectorAll('[data-edit]').forEach((b) => {
@@ -857,7 +864,7 @@ function openDeudorModal(item = null) {
         field('persona', 'Persona', item?.persona || '', 'text', 'required'),
         field('prestado', 'Prestado (GTQ)', item?.prestado ?? 0, 'number', 'step="0.01"'),
         field('abonado', 'Abonado (GTQ)', item?.abonado ?? 0, 'number', 'step="0.01"'),
-        field('por_cobrar', 'Por Cobrar (GTQ)', item?.por_cobrar ?? 0, 'number', 'step="0.01"'),
+        field('por_cobrar', 'Saldo Neto GTQ (+ me debe, - le debo)', item?.por_cobrar ?? 0, 'number', 'step="0.01"'),
     ].join('');
     openModal(item ? 'Editar Deudor' : 'Nuevo Deudor', html, async (data) => {
         if (item) await api(`/api/debtors/${item.id}`, { method: 'PUT', body: JSON.stringify(data) });
